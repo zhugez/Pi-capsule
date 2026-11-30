@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { compact, getAgentDir, SettingsManager, stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { compact, convertToLlm, getAgentDir, SettingsManager, stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const statusKey = "compact-checkpoints";
 const handoffWindows = new Map([
@@ -24,6 +24,8 @@ function warn(ctx: ExtensionContext, message: string, error: unknown) {
 }
 
 export default function (pi: ExtensionAPI) {
+	let pendingHandoff: { sessionId: string; entryId: string; dispatched: boolean } | undefined;
+	let transition: { messages: ReturnType<typeof convertToLlm>; receivedInput: boolean } | undefined;
 	let settings: SettingsManager | undefined;
 	let dockAvailable = false;
 	let lastCtx: ExtensionContext | undefined;
@@ -69,6 +71,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	pi.on("session_start", (_event, ctx) => {
+		pendingHandoff = undefined;
 		subscribeDock();
 		settings = undefined;
 		updateStatus(ctx);
@@ -78,11 +81,67 @@ export default function (pi: ExtensionAPI) {
 	pi.on("turn_end", (_event, ctx) => updateStatus(ctx));
 
 	pi.on("session_shutdown", (_event, ctx) => {
+		if (transition) transition.messages = convertToLlm(ctx.sessionManager.buildSessionProjection().messages);
+		transition = undefined;
+		pendingHandoff = undefined;
 		unsubscribeDock?.();
 		unsubscribeSnapshot?.();
 		lastCtx = undefined;
 		pi.events?.emit("pi-pulse:telemetry:v1", { kind: "compact", scope: "", data: null });
 		if (ctx.mode === "tui") ctx.ui.setStatus(statusKey, undefined);
+	});
+
+	pi.on("input", (event) => {
+		if (!transition) return;
+		transition.receivedInput = true;
+		pi.sendMessage({ customType: "handoff-input", content: [{ type: "text", text: event.text }, ...(event.images ?? [])], display: true });
+		return { action: "handled" };
+	});
+
+	pi.registerCommand("capsule-resume-handoff", {
+		description: "Continue a saved automatic handoff in a new session",
+		handler: async (args, ctx) => {
+			const pending = pendingHandoff;
+			if (!pending || args !== pending.entryId) return;
+			await ctx.waitForIdle();
+			if (pendingHandoff !== pending) return;
+			pendingHandoff = undefined;
+			if (ctx.sessionManager.getSessionId() !== pending.sessionId || ctx.hasPendingMessages() ||
+				ctx.sessionManager.getBranch().filter((entry) => entry.type === "compaction").at(-1)?.id !== pending.entryId) return;
+			const parentSession = ctx.sessionManager.getSessionFile();
+			if (!parentSession) return;
+			const handoff = { messages: convertToLlm(ctx.sessionManager.buildSessionProjection().messages), receivedInput: false };
+			transition = handoff;
+			try {
+				const result = await ctx.newSession({
+					parentSession,
+					setup: async (sm) => { for (const message of handoff.messages) sm.appendMessage(message); },
+					withSession: async (replacement) => {
+						await replacement.sendUserMessage("Continue the task from the previous session using the handoff and recent messages above. Preserve all user constraints and permissions. Check the latest state before acting. If the task is complete or requires user input, report that instead of repeating work.");
+					},
+				});
+				if (result.cancelled) {
+					transition = undefined;
+					warn(ctx, "New handoff session cancelled", "The checkpoint remains saved");
+					if (handoff.receivedInput) pi.sendUserMessage("Process the latest user input above.");
+				}
+			} catch (error) {
+				// Session replacement can finish before continuation fails. The old ctx may be stale.
+				console.error("Handoff session transition failed:", error);
+			} finally {
+				transition = undefined;
+			}
+		},
+	});
+
+	pi.on("agent_settled", (event, ctx) => {
+		if (event.aborted || ctx.sessionManager.getSessionId() !== pendingHandoff?.sessionId) {
+			pendingHandoff = undefined;
+			return;
+		}
+		if (!pendingHandoff || pendingHandoff.dispatched) return;
+		pendingHandoff.dispatched = true;
+		pi.sendUserMessage(`/capsule-resume-handoff ${pendingHandoff.entryId}`, { expandPromptTemplates: true });
 	});
 
 	pi.on("session_before_compact", async (event, ctx) => {
@@ -125,6 +184,9 @@ export default function (pi: ExtensionAPI) {
 				await writeFile(join(dir, `${entry.id}.md`), markdown, { flag: "wx", mode: 0o600 }).catch((error: NodeJS.ErrnoException) => {
 					if (error.code !== "EEXIST") throw error;
 				});
+				if ((ctx.mode === "tui" || ctx.mode === "rpc") && (event.reason === "threshold" || event.reason === "overflow")) {
+					pendingHandoff = { sessionId, entryId: entry.id, dispatched: false };
+				}
 			} catch (error) {
 				warn(ctx, "Handoff file not saved", error);
 			}

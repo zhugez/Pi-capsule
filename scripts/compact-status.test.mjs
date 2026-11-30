@@ -29,6 +29,9 @@ async function fixture(t) {
   assert.deepEqual(loaded.errors, []);
   assert.equal(loaded.extensions.length, 1);
   assert.equal(loaded.extensions[0].path, source);
+  const dispatched = [];
+  loaded.runtime.sendUserMessage = (content, options) => dispatched.push({ content, options });
+  const resume = (args, ctx) => loaded.extensions[0].commands.get("capsule-resume-handoff").handler(args, ctx);
   const handlers = loaded.extensions[0].handlers;
   for (const event of ['session_start', 'turn_end', 'session_before_compact', 'session_compact']) assert.equal(handlers.get(event).length, 1);
   const statuses = new Map();
@@ -47,7 +50,7 @@ async function fixture(t) {
     },
   };
   const event = (name, value = {}, context = ctx) => handlers.get(name)[0](value, context);
-  return { dir, bus, ctx, notices, styles, event, status: () => statuses.get('compact-checkpoints'),
+  return { dir, bus, ctx, notices, styles, event, dispatched, resume, status: () => statuses.get('compact-checkpoints'),
     setTokens: (next) => { tokens = next; }, setReserve: (next) => { reserve = next; } };
 }
 
@@ -153,4 +156,148 @@ test('packaged handoff uses one summary request and preserves checkpoint locatio
   assert.equal(await h.event('session_before_compact', { preparation, signal }), undefined);
   assert.equal(calls.length, 1);
   assert.match(h.notices.at(-1), /Handoff unavailable/);
+});
+
+for (const mode of ['tui', 'rpc']) test(`automatic handoff replaces the ` + mode + ' session after settlement and preserves recent context', async (t) => {
+  const h = await fixture(t);
+  h.ctx.mode = mode;
+  const entry = { type: 'compaction', id: 'rollover', timestamp: new Date().toISOString(), tokensBefore: 300001, summary: 'Earlier decisions', details: { handoff: true } };
+  const recent = { role: 'user', content: 'Latest constraint after compaction', timestamp: 2 };
+  const messages = [{ role: 'compactionSummary', summary: entry.summary, tokensBefore: entry.tokensBefore, timestamp: 1 }, recent];
+  h.ctx.sessionManager.getBranch = () => [entry];
+  h.ctx.sessionManager.buildSessionProjection = () => ({ messages });
+  let switched = 0;
+  let seeded = [];
+  let kickoff;
+  const commandCtx = { ...h.ctx, waitForIdle: async () => {}, hasPendingMessages: () => false,
+    newSession: async (options) => {
+      switched++;
+      assert.equal(options.parentSession, h.ctx.sessionManager.getSessionFile());
+      await h.event('session_shutdown');
+      await options.setup({ appendMessage: (message) => seeded.push(message) });
+      await options.withSession({ sendUserMessage: async (text) => { kickoff = text; } });
+      return { cancelled: false };
+    },
+  };
+  await h.event('session_compact', { fromExtension: true, compactionEntry: entry, reason: 'threshold' });
+  assert.equal(switched, 0);
+  await h.event('agent_settled', { aborted: false });
+  await h.event('agent_settled', { aborted: false });
+  assert.deepEqual(h.dispatched, [{ content: '/capsule-resume-handoff rollover', options: { expandPromptTemplates: true } }]);
+  await h.resume('stale-command', commandCtx);
+  assert.equal(switched, 0);
+  await h.resume('rollover', commandCtx);
+  assert.equal(switched, 1);
+  assert.deepEqual(seeded, sdk.convertToLlm(messages));
+  assert.match(kickoff, /Preserve all user constraints and permissions/);
+  await h.resume('rollover', commandCtx);
+  assert.equal(switched, 1);
+});
+
+test('handoff leaves the current session on manual compact, abort, save failure, or session change', async (t) => {
+  const h = await fixture(t);
+  const entry = { type: 'compaction', id: 'rollover', timestamp: new Date().toISOString(), tokensBefore: 300001, summary: 'Pending work', details: { handoff: true } };
+  h.ctx.sessionManager.getBranch = () => [entry];
+  const compact = (reason) => h.event('session_compact', { fromExtension: true, compactionEntry: entry, reason });
+  await compact('manual');
+  await h.event('agent_settled', { aborted: false });
+  assert.equal(h.dispatched.length, 0);
+  await compact('threshold');
+  await h.event('agent_settled', { aborted: true });
+  await h.event('agent_settled', { aborted: false });
+  assert.equal(h.dispatched.length, 0);
+  await compact('overflow');
+  await h.event('agent_settled', { aborted: false });
+  let switched = false;
+  await h.resume('rollover', { ...h.ctx, waitForIdle: async () => { h.ctx.sessionManager.getSessionId = () => 'other-session'; }, hasPendingMessages: () => false,
+    newSession: async () => { switched = true; } });
+  assert.equal(switched, false);
+  entry.id = '../invalid';
+  await compact('threshold');
+  await h.event('agent_settled', { aborted: false });
+  assert.equal(h.dispatched.length, 1);
+  assert.match(h.notices.at(-1), /Invalid checkpoint ID/);
+});
+
+test('queued input and cancelled replacement keep the parent session without retrying', async (t) => {
+  const h = await fixture(t);
+  const entry = { type: 'compaction', id: 'rollover', timestamp: new Date().toISOString(), tokensBefore: 300001, summary: 'Pending work', details: { handoff: true } };
+  h.ctx.sessionManager.getBranch = () => [entry];
+  h.ctx.sessionManager.buildSessionProjection = () => ({ messages: [] });
+  let queued = true;
+  let switches = 0;
+  const ctx = { ...h.ctx, waitForIdle: async () => {}, hasPendingMessages: () => queued,
+    newSession: async () => { switches++; return { cancelled: true }; } };
+  const compact = () => h.event('session_compact', { fromExtension: true, compactionEntry: entry, reason: 'threshold' });
+  await compact();
+  await h.event('agent_settled', { aborted: false });
+  await h.resume('rollover', ctx);
+  assert.equal(switches, 0);
+  queued = false;
+  await compact();
+  await h.event('agent_settled', { aborted: false });
+  await h.resume('rollover', ctx);
+  assert.equal(switches, 1);
+  assert.match(h.notices.at(-1), /New handoff session cancelled/);
+  await h.event('agent_settled', { aborted: false });
+  await h.resume('rollover', ctx);
+  assert.equal(switches, 1);
+});
+
+test('SDK command dispatch replaces the session and calls its continuation API', async (t) => {
+  const h = await fixture(t);
+  const settingsManager = sdk.SettingsManager.inMemory({ compaction: { enabled: false } });
+  const modelRuntime = await sdk.ModelRuntime.create({ authPath: path.join(h.dir, 'auth.json'), modelsPath: null, refreshOnCreate: false });
+  const source = fileURLToPath(new URL('../agent/extensions/compact-checkpoints.ts', import.meta.url));
+  let host;
+  let delivered;
+  let complete;
+  const done = new Promise((resolve) => { complete = resolve; });
+  const factory = async ({ sessionManager, sessionStartEvent }) => {
+    const loader = new sdk.DefaultResourceLoader({ cwd: h.dir, agentDir: h.dir, settingsManager,
+      noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true });
+    await loader.reload();
+    const loaded = await loadExtensions([source], h.dir);
+    // Keep discovery isolated from the operator's installed extensions.
+    loader.getExtensions = () => loaded;
+    const result = await sdk.createAgentSession({ cwd: h.dir, agentDir: h.dir, settingsManager, modelRuntime,
+      sessionManager, sessionStartEvent, resourceLoader: loader, noTools: 'all', model: h.ctx.model });
+    result.session.extensionRunner.onError((error) => { complete(error); });
+    loaded.extensions[0].handlers.set('session_before_switch', [async () => {
+      await result.session.sendUserMessage('New input during the session switch');
+    }]);
+    return { ...result, services: { cwd: h.dir, agentDir: h.dir, modelRuntime }, diagnostics: [] };
+  };
+  const initial = await factory({ sessionManager: sdk.SessionManager.create(h.dir, path.join(h.dir, 'sessions')) });
+  host = new sdk.AgentSessionRuntime(initial.session, initial.services, factory);
+  t.after(() => host.dispose());
+  const bind = async (session) => {
+    await session.bindExtensions({ mode: 'rpc', commandContextActions: {
+      waitForIdle: () => session.waitForIdle(), newSession: (options) => host.newSession(options),
+    } });
+  };
+  host.setRebindSession(async (session) => {
+    await bind(session);
+    t.mock.method(session, 'sendUserMessage', async (text) => { delivered = text; complete(); });
+  });
+  await bind(host.session);
+  const sm = host.session.sessionManager;
+  const first = sm.appendMessage({ role: 'user', content: 'Unfinished task and newest constraint', timestamp: 1 });
+  sm.appendCompaction('Earlier decisions', first, 300001, { handoff: true }, true);
+  host.session.refreshContext();
+  const parent = sm.getSessionFile();
+  const parentId = sm.getSessionId();
+  const entry = sm.getBranch().at(-1);
+  await host.session.extensionRunner.emit({ type: 'session_compact', compactionEntry: entry, fromExtension: true, reason: 'threshold', willRetry: false });
+  await host.session.extensionRunner.emit({ type: 'agent_settled', aborted: false });
+  const error = await Promise.race([done, new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('handoff command did not finish')), 5000); t.after(() => clearTimeout(timer)); })]);
+  assert.equal(error, undefined);
+  assert.notEqual(host.session.sessionManager.getSessionId(), parentId);
+  assert.equal(host.session.sessionManager.getHeader().parentSession, parent);
+  assert.match(JSON.stringify(host.session.sessionManager.buildSessionProjection().messages), /Earlier decisions/);
+  assert.match(JSON.stringify(host.session.sessionManager.buildSessionProjection().messages), /newest constraint/);
+  const modelMessages = sdk.convertToLlm(host.session.sessionManager.buildSessionProjection().messages);
+  assert.match(JSON.stringify(modelMessages), /New input during the session switch/);
+  assert.equal(modelMessages.at(-1).role, 'user');
+  assert.match(delivered, /Continue the task/);
 });
