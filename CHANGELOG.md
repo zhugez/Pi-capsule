@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [1.2.0] - 2026-11-30
+
+- Automatically continue supported handoffs in a new linked session after saving the checkpoint. Carry the summary, recent context and input received during the switch.
+- Record each published update with a new package version and matching release notes for Pi's Extension Updates notice.
 - Install the checksum-pinned optional Traceveil CLI during supported tool setup and package postinstall. Preserve existing executables and report skipped or failed installation.
 - Document the shared Pulse command and skill for explicit analysis of the current saved Pi branch.
 
