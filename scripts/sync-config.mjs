@@ -76,50 +76,6 @@ function normalizePackageSource(pkg) {
   return src.replace(/\.git$/, '');
 }
 
-function getOverlappingSkills() {
-  const sharedSkillsDir = path.join(os.homedir(), '.agents', 'skills');
-  const repoSkillsDir = path.join(REPO_AGENT_DIR, 'skills');
-
-  if (!fs.existsSync(sharedSkillsDir) || !fs.existsSync(repoSkillsDir)) {
-    return [];
-  }
-
-  let sharedEntries = [];
-  try {
-    sharedEntries = fs.readdirSync(sharedSkillsDir, { withFileTypes: true })
-      .filter((d) => d.isDirectory() || d.isSymbolicLink())
-      .map((d) => d.name);
-  } catch {
-    return [];
-  }
-
-  let repoEntries = [];
-  try {
-    repoEntries = fs.readdirSync(repoSkillsDir, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => d.name);
-  } catch {
-    return [];
-  }
-
-  const sharedSet = new Set(sharedEntries);
-  return repoEntries.filter((name) => sharedSet.has(name)).sort();
-}
-
-function buildCapsulePackageEntry() {
-  const capsuleSource = 'git:github.com/zhugez/pi-capsule';
-  const overlaps = getOverlappingSkills();
-
-  if (overlaps.length === 0) {
-    return capsuleSource;
-  }
-
-  return {
-    source: capsuleSource,
-    skills: overlaps.map((name) => `!agent/skills/${name}`),
-  };
-}
-
 function isShotcraftPackage(pkg) {
   const source = (typeof pkg === 'string' ? pkg : pkg?.source ?? '').trim();
   const hasGitPrefix = source.startsWith('git:');
@@ -140,7 +96,7 @@ function mergePackages(localPackages = [], repoPackages = []) {
   const result = [];
   const seenSources = new Set();
   const capsuleNormalized = normalizePackageSource('git:github.com/zhugez/pi-capsule');
-  const configuredCapsuleEntry = buildCapsulePackageEntry();
+  const configuredCapsuleEntry = 'git:github.com/zhugez/pi-capsule';
   const shotcraft = repoPackages.find((pkg) => pkg?.autoload === false && isShotcraftPackage(pkg));
 
   // 1. Process local packages first to preserve order and local-only packages
@@ -190,15 +146,7 @@ function mergePackages(localPackages = [], repoPackages = []) {
     seenSources.add(capsuleNormalized);
   }
 
-  // Capsule already provides these skills when no shared copy is installed.
-  return result.map((pkg) => {
-    if (normalizePackageSource(pkg) !== 'git:github.com/zhugez/pi-pulse' || pkg.skills?.length === 0) return pkg;
-    const entry = typeof pkg === 'string' ? { source: pkg } : pkg;
-    return {
-      ...entry,
-      skills: [...new Set([...(entry.skills ?? []), '!skills/chrome-extensions', '!skills/modern-web-guidance'])],
-    };
-  });
+  return result;
 }
 
 function mergeSettings(local = {}, repo = {}) {
@@ -417,29 +365,6 @@ function migrateDuplicateResources(summary) {
           fs.renameSync(srcPath, destPath);
         }
         movedItems.push(`prompts/${entry.name}`);
-      }
-    }
-  }
-
-  // 3. Duplicate non-symlink skill directories in ~/.pi/agent/skills/<name>
-  const repoSkillsDir = path.join(REPO_AGENT_DIR, 'skills');
-  const localSkillsDir = path.join(TARGET_AGENT_DIR, 'skills');
-  if (fs.existsSync(repoSkillsDir) && fs.existsSync(localSkillsDir)) {
-    const repoSkills = new Set(
-      fs.readdirSync(repoSkillsDir, { withFileTypes: true })
-        .filter((d) => d.isDirectory())
-        .map((d) => d.name)
-    );
-    for (const entry of fs.readdirSync(localSkillsDir, { withFileTypes: true })) {
-      if (entry.isDirectory() && !entry.isSymbolicLink() && repoSkills.has(entry.name)) {
-        const srcPath = path.join(localSkillsDir, entry.name);
-        const destDir = path.join(migratedRoot, 'skills');
-        const destPath = path.join(destDir, entry.name);
-        if (!isDryRun) {
-          fs.mkdirSync(destDir, { recursive: true });
-          fs.renameSync(srcPath, destPath);
-        }
-        movedItems.push(`skills/${entry.name}`);
       }
     }
   }

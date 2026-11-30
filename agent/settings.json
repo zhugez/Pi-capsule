@@ -22,29 +22,7 @@
       "autoload": false
     },
     {
-      "source": "git:github.com/zhugez/pi-capsule",
-      "skills": [
-        "!agent/skills/agent-browser",
-        "!agent/skills/ask-matt",
-        "!agent/skills/exomind",
-        "!agent/skills/git-guardrails-claude-code",
-        "!agent/skills/handoff",
-        "!agent/skills/implement",
-        "!agent/skills/resolving-merge-conflicts",
-        "!agent/skills/retro",
-        "!agent/skills/teach",
-        "!agent/skills/to-questionnaire",
-        "!agent/skills/to-spec",
-        "!agent/skills/to-tickets",
-        "!agent/skills/triage",
-        "!agent/skills/wait-what",
-        "!agent/skills/wayfinder",
-        "!agent/skills/wizard",
-        "!agent/skills/writing-beats",
-        "!agent/skills/writing-for-agents",
-        "!agent/skills/writing-fragments",
-        "!agent/skills/writing-shape"
-      ]
+      "source": "git:github.com/zhugez/pi-capsule"
     }
   ],
   "quietStartup": true,

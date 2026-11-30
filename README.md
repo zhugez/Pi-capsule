@@ -13,7 +13,7 @@ A portable capsule for my [Pi Coding Agent](https://pi.dev) setup ([Live Console
 
 - **Settings** — theme, default provider/model, thinking level, compaction overrides, package list.
 - **Providers** — custom `models.json` providers, with literal API keys swapped for `$ENV_VAR` references.
-- **Skills, extensions & prompts** — distributed as a Pi package (`git:github.com/zhugez/pi-capsule`) with skills, extensions, and prompt templates.
+- **Extensions & prompts** — distributed by the Capsule Pi package (`git:github.com/zhugez/pi-capsule`). Shared skills are distributed by Pi Pulse (`git:github.com/zhugez/pi-pulse`).
 - **Compact checkpoints** — preserve the configured 30% handoff on supported models and save private Markdown checkpoints under `~/.pi/agent/compact-checkpoints/`. Compact appears in the Pulse session dock, with a footer fallback when that dock is unavailable. The extension leaves other reserve settings unchanged. Remove any separately installed copy of `compact-checkpoints.ts` before reloading Capsule.
 - **Integrated pi-pulse extension suite** — automatically synced via `git:github.com/zhugez/pi-pulse`:
   - **Goal Planner (`/goal`)** — conversational goal planning with subtasks, persistent progress tracking, and independent verification auditor.
@@ -67,13 +67,15 @@ If a machine was set up before `pi-capsule` became a Pi package, register it **o
 pi install git:github.com/zhugez/pi-capsule
 ```
 
-From then on, update everything (extensions, skills, prompts, and merged config/models without overwriting local API keys or credentials) with a single command:
+From then on, update Capsule extensions and prompts, Pulse skills and extensions, and merged config/models without overwriting local API keys or credentials with a single command:
 
 ```bash
 pi update --extensions
 ```
 
-`pi install` and `pi update --extensions` automatically run `node scripts/sync-config.mjs --models` via `postinstall` (and move any duplicate legacy extensions/prompts/skills into `~/.pi/agent/migrated-<date>/`).
+`pi install` and `pi update --extensions` automatically run `node scripts/sync-config.mjs --models` via `postinstall` (and move any duplicate legacy extensions/prompts into `~/.pi/agent/migrated-<date>/`). Pi Pulse owns the shared skills directory. Pi resolves duplicate skill names through its resource loader.
+
+Config sync preserves existing package filters, including skill exclusions from earlier installs. If a Pulse skill is missing, inspect its `skills` filters in your Pi settings. Remove only exclusions you no longer need.
 
 Updates follow the package's installation ref. For default-branch installs, reviewed changes must reach `master` before `pi update --extensions` can distribute them.
 

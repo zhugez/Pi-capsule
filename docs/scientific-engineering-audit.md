@@ -4,7 +4,7 @@ Inspected locally on 2026-11-27. This audit concerns the installed configuration
 
 ## Sources and instruction hierarchy
 
-- Capsule is a Pi package. Its package.json discovers agent/extensions, agent/skills, and agent/prompts. Configuration export/restore and scripts/sync-config.mjs form the portable setup layer.
+- Capsule is a Pi package. Its package.json discovers agent/extensions and agent/prompts. Shared skills are provided by the pi-pulse package. Configuration export/restore and scripts/sync-config.mjs form the portable setup layer.
 - Pi 1.6.1 is the running installation. The local development dependency was 1.6.0 at the initial baseline and resolved to 1.6.1 during dependency installation. Both use the same inspected extension interfaces.
 - Pi's core/resource-loader.js, loadProjectContextFiles(), loads the global agent instruction file first, then ancestor instruction files from root toward cwd. loadContextFileFromDir() chooses the first available AGENTS.override.md, AGENTS.md, AGENTS.MD, CLAUDE.md, or CLAUDE.MD in each directory.
 - SYSTEM.md and APPEND_SYSTEM.md have separate global/project resolution. User and system instructions still constrain repository instructions and skills.
@@ -17,7 +17,7 @@ Capsule has native extension entry points for compact checkpoints, RTK command r
 
 Skills provide the main task playbooks. Installed examples include lean-build, surgical-patch, investigate-first, safe-refactor, `verify-and-stop`, no-mistakes, graphify, and domain-specific guidance. Scientific work therefore fits a progressively loaded skill plus an optional native extension. No replacement general-purpose scheduler is needed.
 
-The installed settings use Codemode-only tool presentation. The integration registers ordinary Pi tools, so native tool discovery can expose them through Codemode without a separate MCP server. The existing package list includes Capsule, Pulse, pi-subagents, pi-fff, pi-btw and piolium. Resource exclusions are local preferences and remain untouched.
+The installed settings use Codemode-only tool presentation. The integration registers ordinary Pi tools, so native tool discovery can expose them through Codemode without a separate MCP server. The existing package list includes Capsule, Pulse, pi-subagents, pi-fff, pi-btw and piolium. Resource exclusions remain local preferences. Pulse now owns the shared skills.
 
 ## Goal and execution lifecycle
 

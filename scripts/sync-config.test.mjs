@@ -50,20 +50,25 @@ test('preserves supported local preferences and credentials; repeat sync is a no
   assert.deepEqual(f.snapshot(), before);
 });
 
-test('excludes the two skills Capsule already provides from Pulse', t => {
+test('leaves Pulse filters to the user as global skills appear or disappear', t => {
   const f = fixture(t);
   const source = 'git:github.com/zhugez/pi-pulse';
-  const exclusions = ['!skills/chrome-extensions', '!skills/modern-web-guidance'];
   fs.writeFileSync(path.join(f.repo, 'agent', 'settings.json'), JSON.stringify({ packages: [source] }));
   for (const [local, expected] of [
-    [undefined, { source, skills: exclusions }],
-    [{ source, skills: ['!ponytail-help'], extensions: [] }, { source, skills: ['!ponytail-help', ...exclusions], extensions: [] }],
+    [undefined, source],
+    [{ source, skills: ['!ponytail-help'], extensions: [] }, { source, skills: ['!ponytail-help'], extensions: [] }],
     [{ source, skills: [] }, { source, skills: [] }],
   ]) {
     fs.writeFileSync(path.join(f.target, 'settings.json'), JSON.stringify({ packages: local ? [local] : [] }));
     assert.equal(f.run().status, 0);
     assert.deepEqual(f.read('settings.json').packages[0], expected);
     const before = f.snapshot();
+    const global = path.join(f.target, '..', '..', '.agents', 'skills', 'handoff');
+    fs.mkdirSync(global, { recursive: true });
+    fs.writeFileSync(path.join(global, 'SKILL.md'), '---\nname: handoff\ndescription: Preserve unfinished work.\n---\nGlobal handoff.');
+    assert.equal(f.run().status, 0);
+    assert.deepEqual(f.snapshot(), before);
+    fs.rmSync(global, { recursive: true });
     assert.equal(f.run().status, 0);
     assert.deepEqual(f.snapshot(), before);
   }
@@ -104,7 +109,7 @@ test('converges on the configured ShotCraft pin and preserves local filters', t 
     assert.deepEqual(f.read('settings.json'), {
       skills: ['!local-skill', skill],
       packages: [
-        { ...pulse, skills: [...pulse.skills, '!skills/chrome-extensions', '!skills/modern-web-guidance'] },
+        pulse,
         ...others,
         expected,
         'git:github.com/zhugez/pi-capsule',

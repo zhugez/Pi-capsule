@@ -31,6 +31,7 @@ async function fixture(t) {
   assert.equal(loaded.extensions[0].path, source);
   const dispatched = [];
   loaded.runtime.sendUserMessage = (content, options) => dispatched.push({ content, options });
+  loaded.runtime.getCommands = () => [];
   const resume = (args, ctx) => loaded.extensions[0].commands.get("capsule-resume-handoff").handler(args, ctx);
   const handlers = loaded.extensions[0].handlers;
   for (const event of ['session_start', 'turn_end', 'session_before_compact', 'session_compact']) assert.equal(handlers.get(event).length, 1);
@@ -242,6 +243,66 @@ test('queued input and cancelled replacement keep the parent session without ret
   await h.event('agent_settled', { aborted: false });
   await h.resume('rollover', ctx);
   assert.equal(switches, 1);
+});
+
+test('SDK discovers package handoff without global links or enabled skill commands', async (t) => {
+  const h = await fixture(t);
+  const previousHome = process.env.HOME;
+  process.env.HOME = h.dir;
+  t.after(() => { if (previousHome === undefined) delete process.env.HOME; else process.env.HOME = previousHome; });
+  const cwd = path.join(h.dir, 'project');
+  const pulse = path.join(h.dir, 'elsewhere', 'pulse');
+  const packaged = path.join(pulse, 'skills', 'handoff', 'SKILL.md');
+  const global = path.join(h.dir, '.agents', 'skills', 'handoff', 'SKILL.md');
+  fs.mkdirSync(cwd, { recursive: true });
+  fs.mkdirSync(path.dirname(packaged), { recursive: true });
+  fs.writeFileSync(path.join(pulse, 'package.json'), JSON.stringify({ name: 'pi-pulse', pi: { skills: ['./skills'] } }));
+  fs.writeFileSync(packaged, '---\nname: handoff\ndescription: Preserve unfinished work.\n---\nPackage handoff instructions.');
+  const settingsManager = sdk.SettingsManager.inMemory({ enableSkillCommands: false, packages: [pulse] });
+  const source = fileURLToPath(new URL('../agent/extensions/compact-checkpoints.ts', import.meta.url));
+  const loader = new sdk.DefaultResourceLoader({ cwd, agentDir: h.dir, settingsManager,
+    noExtensions: true, additionalExtensionPaths: [source], noPromptTemplates: true, noThemes: true, noContextFiles: true });
+  await loader.reload();
+  const modelRuntime = await sdk.ModelRuntime.create({ authPath: path.join(h.dir, 'auth.json'), modelsPath: null, refreshOnCreate: false });
+  const { session } = await sdk.createAgentSession({ cwd, agentDir: h.dir, settingsManager, modelRuntime,
+    sessionManager: sdk.SessionManager.inMemory(cwd), resourceLoader: loader, noTools: 'all', model: h.ctx.model });
+  t.after(() => session.dispose());
+  await session.bindExtensions({ mode: 'rpc' });
+  const loaded = loader.getExtensions();
+  const handler = loaded.extensions[0].handlers.get('session_before_compact')[0];
+  const prompts = [];
+  h.ctx.modelRegistry = { streamSimple: (_model, context) => {
+    prompts.push(JSON.stringify(context));
+    return { result: async () => ({ role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Saved handoff' }],
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } }) };
+  } };
+  const event = { preparation: { settings: { reserveTokens: 700000 }, firstKeptEntryId: 'kept', tokensBefore: 300001,
+    messagesToSummarize: [{ role: 'user', content: 'Continue work', timestamp: 1 }], turnPrefixMessages: [],
+    fileOps: { read: new Set(), written: new Set(), edited: new Set() } }, signal: new AbortController().signal };
+  const check = async (expectedPath, expectedText) => {
+    const skills = loader.getSkills().skills.filter(skill => skill.name === 'handoff');
+    assert.equal(skills.length, 1);
+    assert.equal(skills[0].sourceInfo.path, expectedPath);
+    assert.equal((await handler(event, h.ctx)).compaction.details.handoff, true);
+    assert.ok(prompts.at(-1).includes(expectedText));
+  };
+  assert.equal(fs.existsSync(path.join(h.dir, 'skills', 'handoff', 'SKILL.md')), false);
+  await check(packaged, 'Package handoff instructions.');
+  fs.mkdirSync(path.dirname(global), { recursive: true });
+  fs.writeFileSync(global, '---\nname: handoff\ndescription: Global handoff.\n---\nGlobal handoff instructions.');
+  await loader.reload();
+  await check(global, 'Global handoff instructions.');
+  fs.unlinkSync(global);
+  await loader.reload();
+  await check(packaged, 'Package handoff instructions.');
+  fs.writeFileSync(global, '---\nname: handoff\n---\nMissing required description.');
+  await loader.reload();
+  await check(packaged, 'Package handoff instructions.');
+  fs.unlinkSync(global);
+  fs.symlinkSync(packaged, global);
+  await loader.reload();
+  assert.equal(loader.getSkills().skills.filter(skill => skill.name === 'handoff').length, 1);
+  assert.equal(loader.getSkills().diagnostics.filter(item => item.type === 'collision').length, 0);
 });
 
 test('SDK command dispatch replaces the session and calls its continuation API', async (t) => {

@@ -149,7 +149,9 @@ export default function (pi: ExtensionAPI) {
 		const { preparation, signal } = event;
 		if (!model || preparation.settings.reserveTokens !== handoffReserve(model)) return;
 		try {
-			const skill = stripFrontmatter(await readFile(join(getAgentDir(), "skills/handoff/SKILL.md"), { encoding: "utf8", signal })).trim();
+			const skillPath = pi.getCommands().find((command) => command.source === "skill" && command.name === "skill:handoff")?.sourceInfo.path
+				?? join(getAgentDir(), "skills/handoff/SKILL.md");
+			const skill = stripFrontmatter(await readFile(skillPath, { encoding: "utf8", signal })).trim();
 			if (!skill) throw new Error("The handoff skill is empty");
 			const focus = [skill, event.customInstructions,
 				"Return only the Markdown handoff. Pi saves the file. Preserve the current task, decisions, next steps, and any work in progress. Redact sensitive values and paths, including those in the previous summary.",

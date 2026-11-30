@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [2.0.0] - 2026-12-01
+
+- Move all bundled skills to Pi Pulse. Capsule continues to distribute extensions and prompt templates. Install or retain `git:github.com/zhugez/pi-pulse` to receive the skills.
+- Resolve automatic handoff instructions from the skill selected by Pi, including package-only installs with skill commands disabled.
+- Delegate duplicate skill selection to Pi. Preserve existing package filters and disabled resource settings. Old Pulse exclusions can keep skills hidden until removed.
+
 ## [1.2.0] - 2026-11-30
 
 - Automatically continue supported handoffs in a new linked session after saving the checkpoint. Carry the summary, recent context and input received during the switch.
