@@ -25,7 +25,8 @@ async function hasLocalWork(dir: string): Promise<boolean> {
   if (!existsSync(join(dir, ".git"))) return false;
   try {
     const status = await run("git", ["status", "--porcelain"], { cwd: dir });
-    if (status.stdout.trim()) return true;
+    // Pi installs package dependencies into node_modules itself; an untracked one is not user work.
+    if (status.stdout.split("\n").some(line => line && !/^\?\? node_modules\//.test(line))) return true;
     const ahead = await run("git", ["rev-list", "--count", "@{upstream}..HEAD"], { cwd: dir });
     return ahead.stdout.trim() !== "0";
   } catch {

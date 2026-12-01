@@ -23,7 +23,8 @@ test('auto-update leaves git checkouts with local commits or changes alone', asy
     sh(root, 'clone', '-q', remote, dir);
     return dir;
   };
-  checkout('clean');
+  fs.mkdirSync(path.join(checkout('clean'), 'node_modules'));
+  fs.writeFileSync(path.join(agent, 'git', 'example.invalid', 'owner', 'clean', 'node_modules', 'dependency.js'), '');
   sh(checkout('ahead'), 'commit', '-q', '--allow-empty', '-m', 'local work');
   fs.writeFileSync(path.join(checkout('dirty'), 'notes.txt'), 'uncommitted');
   fs.writeFileSync(path.join(agent, 'settings.json'), JSON.stringify({ packages: [

@@ -225,6 +225,17 @@ test('sync seeds a missing compaction profile but preserves the effective explic
   }
 });
 
+test('a local-path package for a Pi git checkout replaces its git source', t => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.repo, 'agent', 'settings.json'), JSON.stringify({ packages: ['npm:shared', 'git:github.com/zhugez/pi-pulse'] }));
+  const pulse = { source: '~/.pi/agent/git/github.com/zhugez/pi-pulse', skills: ['!skills/retro'] };
+  const capsule = path.join(f.target, 'git', 'github.com', 'zhugez', 'pi-capsule');
+  fs.writeFileSync(path.join(f.target, 'settings.json'), JSON.stringify({ packages: [pulse, capsule] }));
+  assert.equal(f.run().status, 0);
+  // Pi resets git checkouts on update; a local source keeps developer commits and changes.
+  assert.deepEqual(f.read('settings.json').packages, [pulse, capsule, 'npm:shared']);
+});
+
 test('preserves Capsule resource switches and an explicitly empty model catalog', t => {
   const f = fixture(t);
   const capsule = { source: 'git:github.com/zhugez/pi-capsule', skills: [], extensions: ['-agent/extensions/auto-warmup.ts', '-agent/extensions/auto-update-check.ts'] };

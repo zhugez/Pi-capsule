@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Auto-update skips git packages whose checkout has uncommitted changes, untracked files or commits not on upstream. Pi's git update runs `git reset --hard` and `git clean -fdx`, so the 6-hour update deleted local work in developer checkouts. Other packages are updated one by one in that case.
+- Auto-update skips git packages whose checkout has uncommitted changes, untracked files or commits not on upstream. Pi's git update runs `git reset --hard` and `git clean -fdx`, so the 6-hour update deleted local work in developer checkouts. Other packages are updated one by one in that case. Untracked `node_modules` from Pi's own installs does not count as local work.
+- sync-config treats a local-path package that points at Pi's git checkout (`~/.pi/agent/git/<host>/<repo>`) as that git package, so it no longer adds the git source back. Pi never updates local packages; use this for repositories you develop in place.
 - Use Bun as the package manager: Pi installs packages through Bun, and the restore scripts install Bun, then the global CLIs with it. Pi and the tests still run on Node.js.
 - Wrap Bun in `npmCommand` so Pi 1.7.0 version lookups work: Pi runs `<cmd> view`, which Bun does not have, so the wrapper runs `bun info` instead. Without it, `pi update` reinstalled every npm package and startup never reported updates. Remove the wrapper once Pi uses `bun info` itself.
 - Set `GIT_EDITOR` and `GIT_SEQUENCE_EDITOR` to `:` for processes Pi starts. Agent shells have no terminal, so `git commit` without `-m` waited on an editor until the command timed out.

@@ -71,9 +71,19 @@ function deepMerge(target, source) {
   return result;
 }
 
+// A local-path package pointing at Pi's own git checkout (<agent>/git/<host>/<path>) is the same
+// package as git:<host>/<path>. Pi never updates local sources, so this keeps developer work.
+function localGitCheckoutSource(src) {
+  if (!/^(?:[~./]|[A-Za-z]:[\\/])/.test(src)) return undefined;
+  const expanded = src === '~' || src.startsWith('~/') ? path.join(os.homedir(), src.slice(1)) : src;
+  const rel = path.relative(path.join(TARGET_AGENT_DIR, 'git'), path.resolve(TARGET_AGENT_DIR, expanded));
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return undefined;
+  return 'git:' + rel.split(path.sep).join('/');
+}
+
 function normalizePackageSource(pkg) {
   const src = typeof pkg === 'string' ? pkg : (pkg?.source || '');
-  return src.replace(/\.git$/, '');
+  return (localGitCheckoutSource(src) ?? src).replace(/\.git$/, '');
 }
 
 function isShotcraftPackage(pkg) {
@@ -110,7 +120,7 @@ function mergePackages(localPackages = [], repoPackages = []) {
       seenSources.add(shotcraft.source);
     } else if (norm === capsuleNormalized) {
       if (typeof pkg === 'string') {
-        result.push(configuredCapsuleEntry);
+        result.push(localGitCheckoutSource(pkg) ? pkg : configuredCapsuleEntry);
       } else {
         const defaults = typeof configuredCapsuleEntry === 'string' ? {} : configuredCapsuleEntry;
         const entry = { ...defaults, ...pkg };
