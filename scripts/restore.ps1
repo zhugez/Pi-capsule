@@ -85,15 +85,23 @@ Install-Release 'treehouse'   'kunchenguid/treehouse'   "windows-$arch\.zip$"
 Install-Release 'gitleaks'    'gitleaks/gitleaks'       "windows_$gitleaksArch\.zip$"
 Install-Release 'witr'        'pranshuparmar/witr'      "^witr-windows-$arch\.zip$"
 
-# Pi itself (needs Node.js >= 20).
+# Bun: package manager for Pi packages (settings npmCommand) and the global CLIs below.
+$bunBin = Join-Path $(if ($env:BUN_INSTALL) { $env:BUN_INSTALL } else { Join-Path $HOME '.bun' }) 'bin'
+if (-not (Has 'bun')) {
+  try { powershell -NoProfile -ExecutionPolicy Bypass -c 'irm bun.sh/install.ps1 | iex' } catch { Write-Warning "bun: $_" }
+}
+if ((Test-Path $bunBin) -and -not (($env:Path -split ';') -contains $bunBin)) { $env:Path = "$bunBin;$env:Path" }
+
+# Pi itself: installed with Bun, runs on Node.js >= 20.
 if (-not (Has 'pi')) {
-  if (Has 'npm') { npm install -g @earendil-works/pi-coding-agent }
-  else { Write-Warning 'pi: Node.js/npm not found. Install Node.js LTS (winget install OpenJS.NodeJS.LTS), then rerun.' }
+  if (-not (Has 'node')) { Write-Warning 'pi: Node.js not found. Install Node.js LTS (winget install OpenJS.NodeJS.LTS), then rerun.' }
+  elseif (Has 'bun') { bun add -g @earendil-works/pi-coding-agent }
+  else { Write-Warning 'pi: Bun not found. Install it from https://bun.sh, then rerun.' }
 }
 
-# agent-browser: browser automation CLI for AI agents.
-if (-not (Has 'agent-browser') -and (Has 'npm')) {
-  try { npm install -g agent-browser; agent-browser install } catch { Write-Warning "agent-browser: $_" }
+# agent-browser: browser automation CLI for AI agents (--trust runs its binary postinstall).
+if (-not (Has 'agent-browser') -and (Has 'bun')) {
+  try { bun add -g --trust agent-browser; agent-browser install } catch { Write-Warning "agent-browser: $_" }
 }
 
 # exom: ExoMind knowledge & memory runtime.

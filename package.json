@@ -9,7 +9,7 @@
     "scientific": "node scripts/scientific-engineering.mjs",
     "scientific:example": "node scripts/scientific-example.mjs",
     "typecheck": "tsc --noEmit",
-    "check": "pnpm run typecheck && pnpm test",
+    "check": "bun run typecheck && bun run test",
     "postinstall": "node scripts/sync-config.mjs --models"
   },
   "devDependencies": {

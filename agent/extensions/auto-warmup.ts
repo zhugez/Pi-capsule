@@ -37,6 +37,8 @@ export default function autoWarmupExtension(pi: ExtensionAPI) {
       timer = undefined;
       try {
         if (!ctx.isIdle() || ctx.hasPendingMessages()) return;
+        const currentEntries = sm.getBranch?.() ?? sm.getEntries?.() ?? [];
+        if (currentEntries.some((e) => e?.type === "message")) return;
       } catch {
         return; // ctx went stale (session replaced/reloaded)
       }

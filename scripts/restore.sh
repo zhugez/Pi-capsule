@@ -60,14 +60,21 @@ if [ -f "$HOME/.config/git/hooks/pre-commit" ]; then
   git config --global core.hooksPath "$HOME/.config/git/hooks"
 fi
 
-# agent-browser: browser automation CLI for AI agents
-if ! command -v agent-browser >/dev/null; then
-  npm install -g agent-browser 2>/dev/null && agent-browser install 2>/dev/null || true
+# Bun: package manager for Pi packages (settings npmCommand) and the global CLIs below.
+export BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
+export PATH="$BUN_INSTALL/bin:$PATH"
+if ! command -v bun >/dev/null; then
+  curl -fsSL https://bun.sh/install | bash || printf '%s\n' 'bun: install failed; see https://bun.sh' >&2
+fi
+
+# agent-browser: browser automation CLI for AI agents (--trust runs its binary postinstall)
+if ! command -v agent-browser >/dev/null && command -v bun >/dev/null; then
+  bun add -g --trust agent-browser 2>/dev/null && agent-browser install 2>/dev/null || true
 fi
 
 # modern-web-guidance: modern web best practices and browser compatibility CLI
-if ! command -v modern-web-guidance >/dev/null; then
-  npm install -g modern-web-guidance 2>/dev/null || true
+if ! command -v modern-web-guidance >/dev/null && command -v bun >/dev/null; then
+  bun add -g modern-web-guidance 2>/dev/null || true
 fi
 
 # exom: ExoMind knowledge & memory runtime
@@ -93,6 +100,6 @@ git config --global alias.gate '!no-mistakes init && git config remote.pushDefau
 
 echo "restored to $DST"
 jq -r '.. | .apiKey? | select(type=="string" and startswith("$")) | "set env var: " + gsub("[${}]"; "")' "$SRC/models.json" 2>/dev/null
-echo 'then run: export PATH="$HOME/.local/bin:$PATH"'
+echo 'then run: export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"'
 echo "          pi   (missing npm:/git: packages install on first startup), then /login for OAuth providers"
 echo "per repo: git gate   (no-mistakes init + plain git push goes through the gate)"

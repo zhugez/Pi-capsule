@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use Bun as the package manager: Pi installs packages through Bun, and the restore scripts install Bun, then the global CLIs with it. Pi and the tests still run on Node.js.
+- Wrap Bun in `npmCommand` so Pi 1.7.0 version lookups work: Pi runs `<cmd> view`, which Bun does not have, so the wrapper runs `bun info` instead. Without it, `pi update` reinstalled every npm package and startup never reported updates. Remove the wrapper once Pi uses `bun info` itself.
+- Set `GIT_EDITOR` and `GIT_SEQUENCE_EDITOR` to `:` for processes Pi starts. Agent shells have no terminal, so `git commit` without `-m` waited on an editor until the command timed out.
+
 ## [2.0.0] - 2026-12-01
 
 - Move all bundled skills to Pi Pulse. Capsule continues to distribute extensions and prompt templates. Install or retain `git:github.com/zhugez/pi-pulse` to receive the skills.

@@ -580,9 +580,9 @@ new machine ◀─────restore.sh──── agent/ ◀─────gi
             <td>On-demand strategic second opinion, gated completion reviews, and multi-turn consultation chains</td>
           </tr>
           <tr>
-            <td class="t-name">model pools</td>
-            <td>codex / workbuddy</td>
-            <td>Native multi-account pooling with account labels, per-model rate limits, realm-aware effort, and automated failover</td>
+            <td class="t-name">model pool</td>
+            <td>codex</td>
+            <td>Native multi-account pooling with account labels, per-model rate limits, and automated failover</td>
           </tr>
           <tr>
             <td class="t-name">code-mode</td>
@@ -724,11 +724,11 @@ pi install git:github.com/zhugez/pi-capsule
       pulse: {
         cmd: "pi /pulse",
         lines: [
-          { c: "tl-cyan", t: "[pi-pulse] Extensions loaded: goal, todo, advisor, codex-pool, workbuddy-pool" },
+          { c: "tl-cyan", t: "[pi-pulse] Extensions loaded: goal, todo, advisor, codex-pool" },
           { c: "tl-ok",   t: "  [+] goal (/goal): conversational planner & independent auditor active" },
           { c: "tl-ok",   t: "  [+] todo (todo, /todos): 4-state task state machine & live status board" },
           { c: "tl-ok",   t: "  [+] advisor (ask_advisor): strategic review gates & consultation engine" },
-          { c: "tl-ok",   t: "  [+] model pools: codex-pool, workbuddy-pool (multi-account failover)" },
+          { c: "tl-ok",   t: "  [+] model pool: codex-pool (multi-account failover)" },
           { c: "tl-ok",   t: "  [+] code-mode & lens: code_exec async sandbox + code_inspect diagnostics" },
           { c: "tl-ok",   t: "  [+] gates: loop-guard, /crap complexity gate, /mutator mutation gate" },
           { c: "tl-ok",   t: "✓ PASS: pi-pulse suite fully operational." }

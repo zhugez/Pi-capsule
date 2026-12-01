@@ -174,7 +174,7 @@ The hypothesis JSON contains hypothesis, prediction, expectedImprovement and evi
 
 Run the complete membership-filter example after installing upstream:
 
-    pnpm scientific:example
+    bun run scientific:example
 
 It creates a disposable repository and checks a committed baseline. Node's CPU profiler supplies evidence. The candidate uses a Set for membership. Unchanged correctness and latency benchmarks determine the verdict. The example records the result and invokes upstream report generation. It preserves the original target. Its output gives the experiment and example-repository paths. It does not use paid models. The example's result is machine-specific evidence, not a general speedup promise.
 
@@ -182,8 +182,8 @@ Python generates the upstream report sources. If latexmk is absent, the generato
 
 ## Validation
 
-    pnpm check
-    pnpm test:scientific
+    bun run check
+    bun run test:scientific
 
 The scientific tests use disposable Git repositories, synthetic deterministic metrics, fixed correctness checks and the real Pi extension loader. They cover opt-in behavior, lifecycle ordering, acceptance and rollback, source preservation, evaluator and candidate tampering, interrupted commits, locks, accounting and routing. The runnable example exercises real timing, profiling and the actual upstream report generator.
 

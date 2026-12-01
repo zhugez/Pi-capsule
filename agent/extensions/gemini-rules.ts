@@ -21,7 +21,12 @@ export default function geminiRulesExtension(pi: ExtensionAPI) {
         cache.set(filePath, entry);
       }
       return entry.content;
-    } catch {
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        cache.delete(filePath);
+        return undefined;
+      }
       return entry.content;
     }
   }
@@ -38,7 +43,10 @@ export default function geminiRulesExtension(pi: ExtensionAPI) {
     }
 
     const primary = loadFileCached(isClaude ? claudeRulesPath : rulesPath);
-    if (!primary) return;
+    if (!primary) {
+      if (sections && typeof sections === "object") delete sections.gemini_rules;
+      return;
+    }
     const core = !isClaude ? loadFileCached(corePath) : undefined;
     const rulesContent = core
       ? `${primary.trim()}\n\n---\n\n### Preloaded Session Baseline (~/.gemini/references/core.md)\n\n${core.trim()}`

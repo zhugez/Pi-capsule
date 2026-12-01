@@ -242,13 +242,30 @@ test('preserves Capsule resource switches and an explicitly empty model catalog'
   assert.deepEqual(f.snapshot(), before);
 });
 
-test('seeds model providers on a fresh install and keeps callable WorkBuddy choices', t => {
+test('seeds model providers on a fresh install and replaces a default on the removed WorkBuddy provider', t => {
   const f = fixture(t);
   fs.rmSync(path.join(f.target, 'models.json'));
-  fs.writeFileSync(path.join(f.target, 'settings.json'), JSON.stringify({ defaultProvider: 'workbuddy', defaultModel: 'callable-model' }));
+  fs.writeFileSync(path.join(f.target, 'settings.json'), JSON.stringify({ defaultProvider: 'workbuddy', defaultModel: 'callable-model', defaultThinkingLevel: 'max' }));
   assert.equal(f.run('--models').status, 0);
   assert.equal(f.read('models.json').providers.shared.baseUrl, 'https://example.invalid');
-  assert.equal(f.read('settings.json').defaultModel, 'callable-model');
+  const settings = f.read('settings.json');
+  assert.equal(settings.defaultModel, 'repo');
+  assert.equal(settings.defaultProvider, undefined);
+  assert.equal(settings.defaultThinkingLevel, undefined);
+});
+
+test('moves earlier Capsule npmCommand defaults to the repo default and keeps a custom one', t => {
+  const f = fixture(t);
+  const wrapped = ['node', '-e', 'wrapper', '--', 'bun'];
+  fs.writeFileSync(path.join(f.repo, 'agent', 'settings.json'), JSON.stringify({ npmCommand: wrapped }));
+  for (const legacy of [['pnpm', '--config.lockfile=false', '--config.prefer-frozen-lockfile=false'], ['bun']]) {
+    fs.writeFileSync(path.join(f.target, 'settings.json'), JSON.stringify({ npmCommand: legacy }));
+    assert.equal(f.run().status, 0);
+    assert.deepEqual(f.read('settings.json').npmCommand, wrapped);
+  }
+  fs.writeFileSync(path.join(f.target, 'settings.json'), JSON.stringify({ npmCommand: ['npm', '--prefer-offline'] }));
+  assert.equal(f.run().status, 0);
+  assert.deepEqual(f.read('settings.json').npmCommand, ['npm', '--prefer-offline']);
 });
 
 test('restore and postinstall ensure companion CLIs while dry-run and delayed sync install nothing', t => {
