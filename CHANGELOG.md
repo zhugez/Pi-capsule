@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fresh restores use Pi Pulse's bundled `/btw` instead of installing the standalone extension too.
 - Auto-update skips git packages whose checkout has uncommitted changes, untracked files or commits not on upstream. Pi's git update runs `git reset --hard` and `git clean -fdx`, so the 6-hour update deleted local work in developer checkouts. Other packages are updated one by one in that case. Untracked `node_modules` from Pi's own installs does not count as local work.
 - sync-config treats a local-path package that points at Pi's git checkout (`~/.pi/agent/git/<host>/<repo>`) as that git package, so it no longer adds the git source back. Pi never updates local packages; use this for repositories you develop in place.
 - Use Bun as the package manager: Pi installs packages through Bun, and the restore scripts install Bun, then the global CLIs with it. Pi and the tests still run on Node.js.
