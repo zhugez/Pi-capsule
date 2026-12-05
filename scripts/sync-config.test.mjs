@@ -16,6 +16,7 @@ function fixture(t) {
   for (const name of ['sync-config.mjs', 'install-invar.mjs', 'install-traceveil.mjs']) {
     fs.copyFileSync(new URL(`./${name}`, import.meta.url), path.join(repo, 'scripts', name));
   }
+  fs.cpSync(new URL('./sync-config/', import.meta.url), path.join(repo, 'scripts', 'sync-config'), { recursive: true });
   const put = (dir, name, value) => fs.writeFileSync(path.join(dir, name), JSON.stringify(value));
   put(path.join(repo, 'agent'), 'settings.json', { defaultModel: 'repo', retry: { maxRetries: 3 } });
   put(path.join(repo, 'agent'), 'mcp.json', { mcpServers: { shared: { command: 'repo' } } });
