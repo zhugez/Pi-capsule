@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { configure, fail, validatePlan } from './contract.ts';
 import type { Config, State } from './contract.ts';
-import { atomic, digest, git, integrity, json, persist, privateDir, safeFile, tracked } from './workspace.ts';
+import { atomic, digest, git, integrity, json, persist, privateDir, safeFile, tracked, upstreamChanged } from './workspace.ts';
 
 export function loadState(root: string, id: string): State {
   if (!/^\d{13}-[a-f0-9-]{36}$/.test(id)) fail('Invalid scientific run id.');
@@ -27,6 +27,7 @@ export function stopReason(state: State): string | undefined {
 export function summary(state: State) {
   return { id: state.id, objective: state.plan.objective, phase: state.phase, candidate: state.candidate, control: state.control, artifacts: state.dir, baseline: state.baseline, bestMetric: state.bestMetric, bestTree: state.bestTree, bestCommit: state.bestCommit, experiments: state.results.length - (state.baseline === undefined ? 0 : 1), tokensUsed: state.tokensUsed, usageKnown: state.usageKnown, tokenBudget: state.config.tokenBudget, stopReason: state.stopReason ?? stopReason(state), lastError: state.lastError, latest: state.results.at(-1), upstream: state.upstream };
 }
+export function settle(state: State) { state.stopReason = stopReason(state); persist(state); return summary(state); }
 export function assertBudget(state: State) { const reason = stopReason(state); if (reason) fail(reason); }
 export function negativeFindings(root: string, repo: string): unknown[] {
   if (!fs.existsSync(root)) return [];
@@ -40,7 +41,7 @@ export function start(root: string, cwd: string, value: unknown, upstreamPath: s
   config = configure({ ...config, ...plan.config, models: { ...config.models, ...plan.config?.models }, adapters: { ...config.adapters, ...plan.config?.adapters } });
   if (config.commitAccepted && !commitAuthorized) fail('Explicit commit authorization is required in addition to commitAccepted configuration.');
   const upstream = fs.realpathSync(upstreamPath);
-  if (git(upstream, ['rev-parse', 'HEAD']) !== config.upstreamRevision || git(upstream, ['status', '--porcelain']).length) fail('AAE resources must be clean at audited revision ' + config.upstreamRevision + '.');
+  if (upstreamChanged(upstream, config.upstreamRevision)) fail('AAE resources must be clean at audited revision ' + config.upstreamRevision + '.');
   for (const file of ['skills/aae/SKILL.md', 'skills/aae/templates/report/build_report.py']) if (!fs.existsSync(path.join(upstream, file))) fail('Missing upstream AAE resource: ' + file);
   const repo = fs.realpathSync(git(cwd, ['rev-parse', '--show-toplevel']));
   root = path.resolve(root);

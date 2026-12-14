@@ -66,6 +66,9 @@ export function integrity(state: State) {
   }
   if (git(state.control, ['diff', state.bestTree, '--']).length || git(state.control, ['write-tree']) !== state.bestTree) fail('Control implementation changed. Measurements are invalid.');
 }
+export function alive(pid: number): boolean { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; } }
+export function upstreamChanged(upstream: string, revision: string): boolean { return git(upstream, ['rev-parse', 'HEAD']) !== revision || git(upstream, ['status', '--porcelain']).length > 0; }
+export function scopeSafe(state: State) { for (const cwd of [state.candidate, state.control]) for (const p of state.plan.scope) safeFile(cwd, p, true); }
 export function candidateChanged(state: State): boolean {
   return !!git(state.candidate, ['diff', state.bestTree, '--']).length || !!git(state.candidate, ['ls-files', '--others', '--exclude-standard', '-z']).length;
 }

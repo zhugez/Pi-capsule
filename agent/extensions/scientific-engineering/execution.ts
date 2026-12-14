@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fail } from './contract.ts';
 import type { Command, Result, State } from './contract.ts';
-import { atomic, git, integrity, json, ownership, privateDir, safeFile, tracked } from './workspace.ts';
+import { alive, atomic, git, integrity, json, ownership, privateDir, safeFile, scopeSafe, tracked } from './workspace.ts';
 
 function processIdentity(pid: number): string | undefined {
   try { return fs.readFileSync('/proc/' + pid + '/stat', 'utf8').split(') ').at(-1)!.split(' ')[19]; } catch { return undefined; }
@@ -12,8 +12,7 @@ export function recoverChild(state: State) {
   const file = path.join(state.dir, 'child.json');
   if (!fs.existsSync(file)) return;
   const saved = json(file) as { pid: number; identity?: string };
-  let alive = true; try { process.kill(saved.pid, 0); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') alive = false; }
-  if (alive) {
+  if (alive(saved.pid)) {
     if (!saved.identity || processIdentity(saved.pid) !== saved.identity) fail('Cannot verify an orphan process identity. Terminate the recorded process tree before recovery.');
     process.kill(-saved.pid, 'SIGKILL');
   } else if (process.platform !== 'win32') {
@@ -68,13 +67,14 @@ export function metric(output: string): number {
   if (typeof value.metric !== 'number' || !Number.isFinite(value.metric) || value.metric <= 0) fail('Benchmark final stdout line must be JSON with a positive finite metric.');
   return value.metric;
 }
+export async function guarded(state: State, cwd: string, argv: Command, label: string, signal?: AbortSignal): Promise<string> { integrity(state); const output = await run(state, cwd, argv, label, signal); integrity(state); return output; }
 export async function checks(state: State, cwd: string, label: string, signal?: AbortSignal) {
   const commands = [...state.plan.correctness, ...(state.config.adapters.verification.length ? [state.config.adapters.verification] : [])];
-  for (const [i, argv] of commands.entries()) { integrity(state); await run(state, cwd, argv, label + '-correctness-' + i, signal); integrity(state); }
+  for (const [i, argv] of commands.entries()) await guarded(state, cwd, argv, label + '-correctness-' + i, signal);
 }
 export function patch(state: State, file: string, includeIgnored = false) {
   // Include untracked in-scope additions without staging unrelated paths.
-  for (const cwd of [state.candidate, state.control]) for (const p of state.plan.scope) safeFile(cwd, p, true);
+  scopeSafe(state);
   const additions = state.plan.scope.filter(p => fs.existsSync(path.join(state.candidate, p)) && !tracked(state.candidate).includes(p));
   if (additions.length) git(state.candidate, ['add', '--intent-to-add', ...(includeIgnored ? ['--force'] : []), '--', ...additions]);
   const diff = git(state.candidate, ['diff', '--binary', state.bestTree, '--']);
@@ -83,7 +83,7 @@ export function patch(state: State, file: string, includeIgnored = false) {
 }
 export function restore(state: State) {
   ownership(state);
-  for (const cwd of [state.candidate, state.control]) for (const p of state.plan.scope) safeFile(cwd, p, true);
+  scopeSafe(state);
   delete state.evaluationTree;
   for (const cwd of [state.candidate, state.control]) {
     git(cwd, ['restore', '--source', state.bestTree, '--staged', '--worktree', '--', '.']);

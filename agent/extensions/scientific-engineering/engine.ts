@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fail, nonempty } from './contract.ts';
-import type { Result } from './contract.ts';
-import { atomic, candidateChanged, git, integrity, json, ownership, persist, privateDir, tracked } from './workspace.ts';
-import { assertBudget, loadState, stopReason, summary } from './state.ts';
+import type { Result, State } from './contract.ts';
+import { alive, atomic, candidateChanged, git, integrity, json, ownership, persist, privateDir, tracked, upstreamChanged } from './workspace.ts';
+import { assertBudget, loadState, settle, stopReason, summary } from './state.ts';
 import { compare, geometric } from './stats.ts';
-import { checks, findingsAdapter, metric, patch, recoverChild, restore, run } from './execution.ts';
+import { checks, findingsAdapter, guarded, metric, patch, recoverChild, restore, run } from './execution.ts';
 
 export { UPSTREAM, DEFAULTS, configure, validatePlan } from './contract.ts';
 export type { Config, Plan, State } from './contract.ts';
@@ -13,13 +13,70 @@ export { readConfig } from './workspace.ts';
 export { loadState, summary, assertBudget, negativeFindings, start } from './state.ts';
 export { geometric, compare } from './stats.ts';
 
+async function evaluate(state: State, signal?: AbortSignal) {
+  if (state.phase !== 'proposed' || !state.hypothesis) fail('Propose a falsifiable hypothesis before evaluation.');
+  state.phase = 'evaluating'; persist(state);
+  const exp = state.results.length + 1;
+  const dir = path.join(state.dir, 'report', 'experiments', String(exp).padStart(3, '0')); privateDir(dir);
+  const diff = patch(state, path.join(dir, 'change.patch'));
+  if (!diff) fail('The candidate has no change to evaluate.');
+  const files = tracked(state.candidate);
+  const paths = state.plan.scope.filter(p => files.includes(p) || fs.existsSync(path.join(state.candidate, p)));
+  if (paths.length) git(state.candidate, ['add', '--', ...paths]);
+  state.evaluationTree = git(state.candidate, ['write-tree']); persist(state);
+  atomic(path.join(dir, 'meta.json'), JSON.stringify({ exp, ...state.hypothesis, status: 'running', tree: state.evaluationTree }));
+  const result: Result = { exp, ...state.hypothesis, status: 'inconclusive', reason: '', reflection: '' };
+  let correctness = false;
+  try {
+    await checks(state, state.candidate, 'exp-' + exp, signal); correctness = true;
+    for (let i = 0; i < state.config.warmups; i++) for (const [label, cwd] of [['control', state.control], ['candidate', state.candidate]]) await guarded(state, cwd, state.plan.benchmark, 'exp-' + exp + '-warmup-' + label + '-' + i, signal);
+    const control: number[] = [], candidate: number[] = [];
+    for (let i = 0; i < state.config.repetitions; i++) {
+      const arms = i % 2 ? [['candidate', state.candidate], ['control', state.control]] : [['control', state.control], ['candidate', state.candidate]];
+      for (const [label, cwd] of arms) (label === 'control' ? control : candidate).push(metric(await guarded(state, cwd, state.plan.benchmark, 'exp-' + exp + '-' + i + '-' + label, signal)));
+      atomic(path.join(dir, 'samples.json'), JSON.stringify({ control, candidate }));
+    }
+    Object.assign(result, compare(control, candidate, state.config, state.plan.metric.direction), { control, candidate });
+    result.reason = result.status === 'keep' ? 'Correctness passed. Minimum gain and family-adjusted paired sign test passed.' : result.status === 'discard' ? 'Paired test rejects a median gain above the minimum threshold.' : 'Evidence does not distinguish the candidate at the configured confidence.';
+  } catch (error) {
+    const interrupted = signal?.aborted || /cancelled|timeout|budget reached|exceeds/.test(String(error));
+    result.status = correctness || interrupted ? 'inconclusive' : 'discard'; result.reason = String(error);
+  }
+  integrity(state);
+  if (result.status === 'keep') accept(state, result, diff); else restore(state);
+  result.reflection = result.reason;
+  state.results.push(result); delete state.hypothesis; delete state.pending; state.phase = 'review';
+  persist(state);
+}
+function accept(state: State, result: Result, diff: string) {
+  result.tree = state.evaluationTree!;
+  state.pending = result; persist(state);
+  if (state.config.commitAccepted) {
+    // Explicit plan opt-in only. Normal hooks and signing remain active.
+    git(state.candidate, ['commit', '-m', 'AAE: ' + state.hypothesis!.hypothesis]);
+    result.commit = git(state.candidate, ['rev-parse', 'HEAD']);
+    if (git(state.candidate, ['rev-parse', 'HEAD^{tree}']) !== result.tree || git(state.candidate, ['diff', result.tree, '--']).length) fail('Commit hooks changed the evaluated patch. Recover before continuing.');
+    integrity(state);
+  }
+  privateDir(path.join(state.dir, 'patches'));
+  const accepted = state.results.filter(r => r.status === 'keep').length + 1;
+  result.patch = 'patches/' + String(accepted).padStart(4, '0') + '.patch';
+  atomic(path.join(state.dir, result.patch), diff + '\n');
+  // Anchor the checkpoint without inventing a commit or moving a user branch.
+  git(state.repo, ['update-ref', 'refs/pi-capsule/scientific/' + state.id, result.tree!]);
+  git(state.control, ['restore', '--source', result.tree!, '--staged', '--worktree', '--', '.']);
+  if (result.commit) git(state.control, ['switch', '--detach', result.commit]);
+  state.bestTree = result.tree!; state.bestMetric = result.metric;
+  if (result.commit) state.bestCommit = result.commit;
+  delete state.evaluationTree;
+}
+
 export async function operate(root: string, id: string, action: string, data: Record<string, unknown> = {}, signal?: AbortSignal) {
   const initial = loadState(root, id);
   const lock = path.join(initial.dir, 'operation.lock');
   if (fs.existsSync(lock)) {
     const owner = json(lock) as { pid: number };
-    let alive = true; try { process.kill(owner.pid, 0); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') alive = false; }
-    if (alive || action !== 'recover') fail('Run is locked. A dead owner requires explicit recover.');
+    if (alive(owner.pid) || action !== 'recover') fail('Run is locked. A dead owner requires explicit recover.');
     fs.unlinkSync(lock);
   }
   const fd = fs.openSync(lock, 'wx', 0o600); fs.writeFileSync(fd, JSON.stringify({ pid: process.pid })); fs.closeSync(fd);
@@ -33,11 +90,11 @@ export async function operate(root: string, id: string, action: string, data: Re
       state.completedUsage.push(key);
       if (typeof data.tokens !== 'number' || !Number.isFinite(data.tokens) || data.tokens < 0) state.usageKnown = false;
       else state.tokensUsed += data.tokens;
-      state.stopReason = stopReason(state); persist(state); return summary(state);
+      return settle(state);
     }
     if (action === 'report') {
       const upstream = state.upstream.path;
-      if (git(upstream, ['rev-parse', 'HEAD']) !== state.upstream.revision || git(upstream, ['status', '--porcelain']).length) fail('Upstream report resources changed since setup.');
+      if (upstreamChanged(upstream, state.upstream.revision)) fail('Upstream report resources changed since setup.');
       const reportDir = path.join(state.dir, 'report');
       persist(state);
       const output = await run(state, reportDir, ['python3', path.join(upstream, 'skills/aae/templates/report/build_report.py'), reportDir], 'report', signal);
@@ -65,7 +122,7 @@ export async function operate(root: string, id: string, action: string, data: Re
       if (state.hypothesis) state.results.push({ exp: state.results.length + 1, ...state.hypothesis, status: 'inconclusive', reason: 'Interrupted experiment recovered without acceptance.', reflection: 'Inspect recovery patch and logs before retrying.' });
       delete state.pending; delete state.hypothesis;
       state.phase = state.profileLog ? 'ready' : state.baseline !== undefined ? 'baselined' : 'created';
-      state.lastError = undefined; state.stopReason = stopReason(state); persist(state); return summary(state);
+      state.lastError = undefined; return settle(state);
     }
     if (state.phase === 'finished') fail('This run is finished. Start a new run.');
     assertBudget(state); integrity(state);
@@ -76,7 +133,7 @@ export async function operate(root: string, id: string, action: string, data: Re
       await checks(state, state.control, 'baseline', signal);
       for (let i = 0; i < state.config.warmups; i++) await run(state, state.control, state.plan.benchmark, 'baseline-warmup-' + i, signal);
       const values: number[] = [];
-      for (let i = 0; i < state.config.repetitions; i++) { integrity(state); values.push(metric(await run(state, state.control, state.plan.benchmark, 'baseline-' + i, signal))); integrity(state); }
+      for (let i = 0; i < state.config.repetitions; i++) values.push(metric(await guarded(state, state.control, state.plan.benchmark, 'baseline-' + i, signal)));
       state.baseline = state.bestMetric = geometric(values);
       state.results.push({ exp: 1, status: 'baseline', reason: 'Correctness verified before optimization.', metric: state.baseline, candidate: values, reflection: 'Use the profile to propose the first hypothesis.' });
       state.phase = 'baselined';
@@ -93,62 +150,9 @@ export async function operate(root: string, id: string, action: string, data: Re
       state.hypothesis = { hypothesis: String(data.hypothesis), prediction: String(data.prediction), evidence: String(data.evidence), expectedImprovement: data.expectedImprovement };
       state.phase = 'proposed';
     } else if (action === 'evaluate') {
-      if (state.phase !== 'proposed' || !state.hypothesis) fail('Propose a falsifiable hypothesis before evaluation.');
-      state.phase = 'evaluating'; persist(state);
-      const exp = state.results.length + 1;
-      const dir = path.join(state.dir, 'report', 'experiments', String(exp).padStart(3, '0')); privateDir(dir);
-      const diff = patch(state, path.join(dir, 'change.patch'));
-      if (!diff) fail('The candidate has no change to evaluate.');
-      const files = tracked(state.candidate);
-      const paths = state.plan.scope.filter(p => files.includes(p) || fs.existsSync(path.join(state.candidate, p)));
-      if (paths.length) git(state.candidate, ['add', '--', ...paths]);
-      state.evaluationTree = git(state.candidate, ['write-tree']); persist(state);
-      atomic(path.join(dir, 'meta.json'), JSON.stringify({ exp, ...state.hypothesis, status: 'running', tree: state.evaluationTree }));
-      const result: Result = { exp, ...state.hypothesis, status: 'inconclusive', reason: '', reflection: '' };
-      let correctness = false;
-      try {
-        await checks(state, state.candidate, 'exp-' + exp, signal); correctness = true;
-        for (let i = 0; i < state.config.warmups; i++) for (const [label, cwd] of [['control', state.control], ['candidate', state.candidate]]) { integrity(state); await run(state, cwd, state.plan.benchmark, 'exp-' + exp + '-warmup-' + label + '-' + i, signal); integrity(state); }
-        const control: number[] = [], candidate: number[] = [];
-        for (let i = 0; i < state.config.repetitions; i++) {
-          const arms = i % 2 ? [['candidate', state.candidate], ['control', state.control]] : [['control', state.control], ['candidate', state.candidate]];
-          for (const [label, cwd] of arms) { integrity(state); const value = metric(await run(state, cwd, state.plan.benchmark, 'exp-' + exp + '-' + i + '-' + label, signal)); integrity(state); (label === 'control' ? control : candidate).push(value); }
-          atomic(path.join(dir, 'samples.json'), JSON.stringify({ control, candidate }));
-        }
-        Object.assign(result, compare(control, candidate, state.config, state.plan.metric.direction), { control, candidate });
-        result.reason = result.status === 'keep' ? 'Correctness passed. Minimum gain and family-adjusted paired sign test passed.' : result.status === 'discard' ? 'Paired test rejects a median gain above the minimum threshold.' : 'Evidence does not distinguish the candidate at the configured confidence.';
-      } catch (error) {
-        const interrupted = signal?.aborted || /cancelled|timeout|budget reached|exceeds/.test(String(error));
-        result.status = correctness || interrupted ? 'inconclusive' : 'discard'; result.reason = String(error);
-      }
-      integrity(state);
-      if (result.status === 'keep') {
-        result.tree = state.evaluationTree;
-        state.pending = result; persist(state);
-        if (state.config.commitAccepted) {
-          // Explicit plan opt-in only. Normal hooks and signing remain active.
-          git(state.candidate, ['commit', '-m', 'AAE: ' + state.hypothesis.hypothesis]);
-          result.commit = git(state.candidate, ['rev-parse', 'HEAD']);
-          if (git(state.candidate, ['rev-parse', 'HEAD^{tree}']) !== result.tree || git(state.candidate, ['diff', result.tree, '--']).length) fail('Commit hooks changed the evaluated patch. Recover before continuing.');
-          integrity(state);
-        }
-        privateDir(path.join(state.dir, 'patches'));
-        const accepted = state.results.filter(r => r.status === 'keep').length + 1;
-        result.patch = 'patches/' + String(accepted).padStart(4, '0') + '.patch';
-        atomic(path.join(state.dir, result.patch), diff + '\n');
-        // Anchor the checkpoint without inventing a commit or moving a user branch.
-        git(state.repo, ['update-ref', 'refs/pi-capsule/scientific/' + state.id, result.tree!]);
-        git(state.control, ['restore', '--source', result.tree!, '--staged', '--worktree', '--', '.']);
-        if (result.commit) git(state.control, ['switch', '--detach', result.commit]);
-        state.bestTree = result.tree!; state.bestMetric = result.metric;
-        if (result.commit) state.bestCommit = result.commit;
-        delete state.evaluationTree;
-      } else restore(state);
-      result.reflection = result.reason;
-      state.results.push(result); delete state.hypothesis; delete state.pending; state.phase = 'review';
-      persist(state);
+      await evaluate(state, signal);
     } else fail('Unknown scientific action: ' + action);
-    state.stopReason = stopReason(state); state.lastError = undefined; persist(state); return summary(state);
+    state.lastError = undefined; return settle(state);
   } catch (error) {
     if (['baselining', 'profiling', 'evaluating'].includes(state.phase)) state.phase = 'needs_recovery';
     state.lastError = String(error); persist(state); throw error;

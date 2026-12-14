@@ -5,6 +5,18 @@ import { getAgentDir, type ExtensionAPI, type ExtensionContext } from '@earendil
 import { Type } from 'typebox';
 import { assertBudget, loadState, negativeFindings, operate, readConfig, selectModel, start, summary } from './engine.ts';
 
+/** Tokens a host reported; an error without usage leaves the charge unknown. */
+function reportedTokens(message: { stopReason?: string; usage?: { totalTokens?: number } }): number | undefined {
+  const failed = message.stopReason === 'error' || message.stopReason === 'aborted';
+  return failed && !message.usage?.totalTokens ? undefined : message.usage?.totalTokens;
+}
+function link(signal: AbortSignal | undefined, controller: AbortController): () => void {
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  if (signal?.aborted) controller.abort();
+  return () => signal?.removeEventListener('abort', abort);
+}
+
 export default function scientificEngineering(pi: ExtensionAPI) {
   let enabled = false;
   let commitAuthorized = false;
@@ -81,13 +93,11 @@ export default function scientificEngineering(pi: ExtensionAPI) {
       }
       const s = state();
       controller = new AbortController();
-      const abort = () => controller?.abort();
-      signal?.addEventListener('abort', abort, { once: true });
-      if (signal?.aborted) controller.abort();
+      const unlink = link(signal, controller);
       try {
         const result = await operate(root(), s.id, params.action, params, controller.signal);
         publish(ctx); return reply(result);
-      } finally { signal?.removeEventListener('abort', abort); controller = undefined; }
+      } finally { unlink(); controller = undefined; }
     }),
   });
 
@@ -104,10 +114,9 @@ export default function scientificEngineering(pi: ExtensionAPI) {
       if (!model) throw new Error('No available model matches ' + s.config.models[role] + '. Configure a catalog name or provider/model reference. No silent fallback.');
       controller = new AbortController();
       const localController = controller;
-      const abort = () => localController.abort(); signal?.addEventListener('abort', abort, { once: true });
-      if (signal?.aborted) localController.abort();
+      const unlink = link(signal, localController);
       const remaining = s.config.runtimeMs - (Date.now() - s.startedAt);
-      const timer = setTimeout(abort, Math.min(remaining, s.config.commandTimeoutMs));
+      const timer = setTimeout(() => localController.abort(), Math.min(remaining, s.config.commandTimeoutMs));
       const usageKey = 'reason:' + crypto.randomUUID();
       let charged = false;
       try {
@@ -120,13 +129,11 @@ export default function scientificEngineering(pi: ExtensionAPI) {
           else localController.signal.addEventListener('abort', () => reject(new Error('Scientific reasoning cancelled or timed out.')), { once: true });
         });
         const result = await Promise.race([stream.result(), interrupted]);
-        const measured = result.usage?.totalTokens;
-        const failed = result.stopReason === 'error' || result.stopReason === 'aborted';
-        await operate(root(), s.id, 'usage', { key: usageKey, tokens: failed && !measured ? undefined : measured }); charged = true;
+        await operate(root(), s.id, 'usage', { key: usageKey, tokens: reportedTokens(result) }); charged = true;
         if (result.stopReason === 'error' || result.stopReason === 'aborted') throw new Error(result.errorMessage ?? 'Scientific model call failed.');
         return reply({ model: model.provider + '/' + model.id, role, text: result.content.filter(c => c.type === 'text').map(c => c.text).join('\n'), usage: result.usage });
       } finally {
-        clearTimeout(timer); localController.abort(); signal?.removeEventListener('abort', abort); controller = undefined;
+        clearTimeout(timer); localController.abort(); unlink(); controller = undefined;
         if (!charged) await operate(root(), s.id, 'usage', { key: usageKey });
       }
     }),
@@ -161,7 +168,7 @@ export default function scientificEngineering(pi: ExtensionAPI) {
     const runId = id;
     const message = event.message;
     await serial(async () => {
-      await operate(root(), runId, 'usage', { key: 'host:' + ctx.sessionManager.getSessionId() + ':' + message.timestamp, tokens: (message.stopReason === 'error' || message.stopReason === 'aborted') && !message.usage?.totalTokens ? undefined : message.usage?.totalTokens });
+      await operate(root(), runId, 'usage', { key: 'host:' + ctx.sessionManager.getSessionId() + ':' + message.timestamp, tokens: reportedTokens(message) });
       publish(ctx);
     });
   });
