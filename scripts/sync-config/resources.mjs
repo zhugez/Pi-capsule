@@ -9,48 +9,24 @@ export function migrateDuplicateResources(summary, isDryRun) {
   const migratedRoot = path.join(TARGET_AGENT_DIR, `migrated-${dateStamp}`);
   const movedItems = [];
 
-  // 1. Duplicate extensions in ~/.pi/agent/extensions/<file>.ts
-  const repoExtDir = path.join(REPO_AGENT_DIR, 'extensions');
-  const localExtDir = path.join(TARGET_AGENT_DIR, 'extensions');
-  if (fs.existsSync(repoExtDir) && fs.existsSync(localExtDir)) {
-    const repoExts = new Set(
-      fs.readdirSync(repoExtDir, { withFileTypes: true })
-        .filter((d) => d.isFile() && d.name.endsWith('.ts'))
+  // Duplicate top-level extensions (*.ts) and prompts (*.md) shadow the package copies.
+  for (const [kind, ext] of [['extensions', '.ts'], ['prompts', '.md']]) {
+    const repoDir = path.join(REPO_AGENT_DIR, kind);
+    const localDir = path.join(TARGET_AGENT_DIR, kind);
+    if (!fs.existsSync(repoDir) || !fs.existsSync(localDir)) continue;
+    const repoNames = new Set(
+      fs.readdirSync(repoDir, { withFileTypes: true })
+        .filter((d) => d.isFile() && d.name.endsWith(ext))
         .map((d) => d.name)
     );
-    for (const entry of fs.readdirSync(localExtDir, { withFileTypes: true })) {
-      if ((entry.isFile() || entry.isSymbolicLink()) && repoExts.has(entry.name)) {
-        const srcPath = path.join(localExtDir, entry.name);
-        const destDir = path.join(migratedRoot, 'extensions');
-        const destPath = path.join(destDir, entry.name);
+    for (const entry of fs.readdirSync(localDir, { withFileTypes: true })) {
+      if ((entry.isFile() || entry.isSymbolicLink()) && repoNames.has(entry.name)) {
+        const destDir = path.join(migratedRoot, kind);
         if (!isDryRun) {
           fs.mkdirSync(destDir, { recursive: true });
-          fs.renameSync(srcPath, destPath);
+          fs.renameSync(path.join(localDir, entry.name), path.join(destDir, entry.name));
         }
-        movedItems.push(`extensions/${entry.name}`);
-      }
-    }
-  }
-
-  // 2. Duplicate prompts in ~/.pi/agent/prompts/<file>.md
-  const repoPromptsDir = path.join(REPO_AGENT_DIR, 'prompts');
-  const localPromptsDir = path.join(TARGET_AGENT_DIR, 'prompts');
-  if (fs.existsSync(repoPromptsDir) && fs.existsSync(localPromptsDir)) {
-    const repoPrompts = new Set(
-      fs.readdirSync(repoPromptsDir, { withFileTypes: true })
-        .filter((d) => d.isFile() && d.name.endsWith('.md'))
-        .map((d) => d.name)
-    );
-    for (const entry of fs.readdirSync(localPromptsDir, { withFileTypes: true })) {
-      if ((entry.isFile() || entry.isSymbolicLink()) && repoPrompts.has(entry.name)) {
-        const srcPath = path.join(localPromptsDir, entry.name);
-        const destDir = path.join(migratedRoot, 'prompts');
-        const destPath = path.join(destDir, entry.name);
-        if (!isDryRun) {
-          fs.mkdirSync(destDir, { recursive: true });
-          fs.renameSync(srcPath, destPath);
-        }
-        movedItems.push(`prompts/${entry.name}`);
+        movedItems.push(`${kind}/${entry.name}`);
       }
     }
   }

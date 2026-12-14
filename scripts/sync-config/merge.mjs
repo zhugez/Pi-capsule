@@ -49,11 +49,11 @@ function isShotcraftPackage(pkg) {
   return /^Vincentwei1021\/video-shotcraft(?:\.git)?\/?(?:[@#].+|\/tree\/.+)?$/.test(repo ?? '');
 }
 
+export const CAPSULE = 'git:github.com/zhugez/pi-capsule';
+
 function mergePackages(localPackages = [], repoPackages = []) {
   const result = [];
   const seenSources = new Set();
-  const capsuleNormalized = normalizePackageSource('git:github.com/zhugez/pi-capsule');
-  const configuredCapsuleEntry = 'git:github.com/zhugez/pi-capsule';
   const shotcraft = repoPackages.find((pkg) => pkg?.autoload === false && isShotcraftPackage(pkg));
 
   // 1. Process local packages first to preserve order and local-only packages
@@ -65,21 +65,12 @@ function mergePackages(localPackages = [], repoPackages = []) {
       if (seenSources.has(shotcraft.source)) continue;
       result.push(typeof pkg === 'string' ? shotcraft : { ...pkg, source: shotcraft.source, autoload: shotcraft.autoload });
       seenSources.add(shotcraft.source);
-    } else if (norm === capsuleNormalized) {
-      if (typeof pkg === 'string') {
-        result.push(localGitCheckoutSource(pkg) ? pkg : configuredCapsuleEntry);
-      } else {
-        const defaults = typeof configuredCapsuleEntry === 'string' ? {} : configuredCapsuleEntry;
-        const entry = { ...defaults, ...pkg };
-        if (entry.skills?.length) entry.skills = [...new Set([...(entry.skills ?? []), ...(defaults.skills ?? [])])];
-        result.push(entry);
-      }
-      seenSources.add(norm);
-    } else {
-      // Keep local package as-is (including object form)
-      result.push(pkg);
-      seenSources.add(norm);
+      continue;
     }
+    if (norm !== CAPSULE) result.push(pkg); // Keep local package as-is (including object form)
+    else if (typeof pkg === 'string') result.push(localGitCheckoutSource(pkg) ? pkg : CAPSULE);
+    else result.push(pkg.skills?.length ? { ...pkg, skills: [...new Set(pkg.skills)] } : { ...pkg });
+    seenSources.add(norm);
   }
 
   // 2. Add repo packages that are not present locally
@@ -87,22 +78,12 @@ function mergePackages(localPackages = [], repoPackages = []) {
     const pkg = shotcraft && isShotcraftPackage(repoPackage) ? shotcraft : repoPackage;
     const norm = normalizePackageSource(pkg);
     if (!norm || seenSources.has(norm)) continue;
-
-    if (norm === capsuleNormalized) {
-      result.push(configuredCapsuleEntry);
-      seenSources.add(norm);
-    } else {
-      result.push(pkg);
-      seenSources.add(norm);
-    }
+    result.push(norm === CAPSULE ? CAPSULE : pkg);
+    seenSources.add(norm);
   }
 
   // 3. Ensure capsule package is always present
-  if (!seenSources.has(capsuleNormalized)) {
-    result.push(configuredCapsuleEntry);
-    seenSources.add(capsuleNormalized);
-  }
-
+  if (!seenSources.has(CAPSULE)) result.push(CAPSULE);
   return result;
 }
 
