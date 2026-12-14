@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [2.1.1] - 2026-12-14
+
+- Simplify sync-config and the Scientific Engineering extension internals. Commands, sync results and experiment runs work as before.
+
 ## [2.1.0] - 2026-12-06
 
 - Fresh restores use Pi Pulse's bundled `/btw` instead of installing the standalone extension too.
