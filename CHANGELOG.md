@@ -4,7 +4,7 @@
 
 ## [2.1.1] - 2026-12-14
 
-- Simplify sync-config and the Scientific Engineering extension internals. Commands, sync results and experiment runs work as before.
+- Simplify the internals of sync-config and the Scientific Engineering and DejaVu extensions. Commands, sync results, experiment runs and DejaVu rewrites work as before.
 
 ## [2.1.0] - 2026-12-06
 
