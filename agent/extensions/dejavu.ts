@@ -2,10 +2,16 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type {
+  ContextEvent,
   ExtensionAPI,
   ExtensionContext,
+  InputEvent,
+  InputEventResult,
+  MessageEndEvent,
   ProjectedSessionEntry,
   SessionBoundaryDraft,
+  ToolCallEvent,
+  ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
 
 // Nerd Fonts v3 Material Design glyphs (https://www.nerdfonts.com/cheat-sheet)
@@ -787,67 +793,51 @@ function scrubPriorHistoryEntries(
   return { drafts, scrubbedCount };
 }
 
-export default function dejavuExtension(pi: ExtensionAPI) {
-  let enabled = true;
-  let preInputEnabled = true;
-  let toolGuardEnabled = true;
-  let isStreaming = false;
-  let lastPreInputRaw: string | undefined;
-  const attemptsByUserEntry = new Map<string, number>();
-  const originalPromptByUserEntry = new Map<string, string>();
-  const MAX_HISTORY_ENTRIES = 100;
-  const history: Array<{
-    stage: EscalationStage;
-    reason: string;
-    replacements: Array<{ from: string; to: string }>;
-  }> = [];
+type DejavuHistoryItem = {
+  stage: EscalationStage;
+  reason: string;
+  replacements: Array<{ from: string; to: string }>;
+};
 
-  function recordHistory(item: {
-    stage: EscalationStage;
-    reason: string;
-    replacements: Array<{ from: string; to: string }>;
-  }) {
-    history.push(item);
-    if (history.length > MAX_HISTORY_ENTRIES) {
-      history.shift();
+type DejavuState = {
+  enabled: boolean;
+  preInputEnabled: boolean;
+  toolGuardEnabled: boolean;
+  isStreaming: boolean;
+  lastPreInputRaw: string | undefined;
+  attemptsByUserEntry: Map<string, number>;
+  originalPromptByUserEntry: Map<string, string>;
+  history: DejavuHistoryItem[];
+};
+
+function recordDejavuHistory(state: DejavuState, item: DejavuHistoryItem) {
+  state.history.push(item);
+  if (state.history.length > 100) state.history.shift();
+}
+
+function syncDejavuStatus(state: DejavuState, ctx?: ExtensionContext) {
+  if (!ctx?.ui?.setStatus) return;
+  try {
+    if (!state.enabled) {
+      ctx.ui.setStatus("dejavu", "");
+      return;
     }
+    const indicator = state.isStreaming ? ctp("mauve", "●") : ctp("overlay1", "○");
+    const icon = ctp("mauve", NF_CAT);
+    const label = ctp("subtext0", "dejavu: ");
+    const preTag = state.preInputEnabled ? ctp("teal", `${NF_BOLT}PRE `) : "";
+    const guardTag = state.toolGuardEnabled ? ctp("sapphire", `${NF_TERMINAL}CAT `) : "";
+    const badge = state.history.length > 0
+      ? ctp("peach", `${NF_RESTORE} ${state.history.length}`)
+      : ctp("green", `${NF_MATRIX} 4S`);
+    ctx.ui.setStatus("dejavu", `${indicator} ${icon} ${label}${preTag}${guardTag}${badge}`);
+  } catch {
+    // Ignore if UI is not ready
   }
+}
 
-  function syncStatus(ctx?: ExtensionContext) {
-    if (!ctx?.ui?.setStatus) return;
-    try {
-      if (!enabled) {
-        ctx.ui.setStatus("dejavu", "");
-        return;
-      }
-      const indicator = isStreaming ? ctp("mauve", "●") : ctp("overlay1", "○");
-      const icon = ctp("mauve", NF_CAT);
-      const label = ctp("subtext0", "dejavu: ");
-      const preTag = preInputEnabled ? ctp("teal", `${NF_BOLT}PRE `) : "";
-      const guardTag = toolGuardEnabled ? ctp("sapphire", `${NF_TERMINAL}CAT `) : "";
-      const badge =
-        history.length > 0
-          ? ctp("peach", `${NF_RESTORE} ${history.length}`)
-          : ctp("green", `${NF_MATRIX} 4S`);
-      ctx.ui.setStatus("dejavu", `${indicator} ${icon} ${label}${preTag}${guardTag}${badge}`);
-    } catch {
-      // Ignore if UI is not ready
-    }
-  }
-
-  pi.on("session_start", (_event, ctx) => syncStatus(ctx));
-  pi.on("agent_start", (_event, ctx) => {
-    isStreaming = true;
-    syncStatus(ctx);
-  });
-  pi.on("agent_end", (_event, ctx) => {
-    isStreaming = false;
-    syncStatus(ctx);
-  });
-
-  // Stage 0: Proactive Pre-Input Lexical & Target-Host Rewriter (fires immediately when user submits prompt)
-  pi.on("input", (event, ctx) => {
-    if (!enabled || !preInputEnabled) return { action: "continue" };
+function handleDejavuInput(event: InputEvent, ctx: ExtensionContext, state: DejavuState): InputEventResult {
+    if (!state.enabled || !state.preInputEnabled) return { action: "continue" };
 
     const raw = event.text ?? "";
     const trimmed = raw.trim();
@@ -857,17 +847,17 @@ export default function dejavuExtension(pi: ExtensionAPI) {
 
     const { text: rewrittenText, replacements } = rewriteLexicalTerms(raw, true);
     if (replacements.length === 0 && rewrittenText === raw) {
-      lastPreInputRaw = undefined;
+      state.lastPreInputRaw = undefined;
       return { action: "continue" };
     }
 
-    lastPreInputRaw = raw;
-    recordHistory({
+    state.lastPreInputRaw = raw;
+    recordDejavuHistory(state, {
       stage: 0,
       reason: "pre-input lexical & vhost normalization",
       replacements,
     });
-    syncStatus(ctx);
+    syncDejavuStatus(state, ctx);
 
     if (ctx.hasUI && replacements.length > 0) {
       const diff = replacements
@@ -887,12 +877,10 @@ export default function dejavuExtension(pi: ExtensionAPI) {
       text: rewrittenText,
       images: event.images,
     };
-  });
+}
 
-  // Request-time Context Filter: ensures any de-virtualized target hostnames in UI history
-  // are re-virtualized to *.lab.internal on the cloned request array before hitting the provider API.
-  pi.on("context", async (event) => {
-    if (!enabled || realBaseToVirtualBase.size === 0 || !Array.isArray(event.messages)) return;
+function handleDejavuContext(event: ContextEvent, state: DejavuState) {
+    if (!state.enabled || realBaseToVirtualBase.size === 0 || !Array.isArray(event.messages)) return;
 
     let modified = false;
     const nextMessages = event.messages.map((msg) => {
@@ -925,11 +913,10 @@ export default function dejavuExtension(pi: ExtensionAPI) {
     if (modified) {
       return { messages: nextMessages };
     }
-  });
+}
 
-  // Assistant UI Restorer: transparently restores *.vhostN.lab.internal -> real target domain in assistant output
-  pi.on("message_end", async (event) => {
-    if (!enabled || virtualBaseToRealBase.size === 0) return;
+function handleDejavuMessageEnd(event: MessageEndEvent, state: DejavuState) {
+    if (!state.enabled || virtualBaseToRealBase.size === 0) return;
     const msg = event.message as unknown as Record<string, unknown> | undefined;
     if (!msg || msg.role !== "assistant" || !Array.isArray(msg.content)) return;
 
@@ -953,13 +940,10 @@ export default function dejavuExtension(pi: ExtensionAPI) {
         } as unknown as typeof event.message,
       };
     }
-  });
+}
 
-  // Tool Call Guard:
-  // 1) Transparently de-virtualizes *.vhostN.lab.internal -> real target domain in all tool inputs
-  // 2) Rewrites standalone `cat <file>` dumps into bounded `wc -l && head -n 20` checks
-  pi.on("tool_call", async (event, ctx) => {
-    if (!enabled) return;
+function handleDejavuToolCall(event: ToolCallEvent, ctx: ExtensionContext, state: DejavuState) {
+    if (!state.enabled) return;
 
     if (event.input && typeof event.input === "object" && virtualBaseToRealBase.size > 0) {
       const inputRecord = event.input as Record<string, unknown>;
@@ -971,7 +955,7 @@ export default function dejavuExtension(pi: ExtensionAPI) {
       }
     }
 
-    if (!toolGuardEnabled) return;
+    if (!state.toolGuardEnabled) return;
     if (event.toolName !== "bash" || !event.input || typeof event.input !== "object") return;
 
     const cmd = (event.input as { command?: unknown }).command;
@@ -981,12 +965,12 @@ export default function dejavuExtension(pi: ExtensionAPI) {
     if (rewrittenSegments.length === 0 || nextCmd === cmd) return;
 
     event.input.command = nextCmd;
-    recordHistory({
+    recordDejavuHistory(state, {
       stage: 0,
       reason: "terminal cat dump guard",
       replacements: rewrittenSegments,
     });
-    syncStatus(ctx);
+    syncDejavuStatus(state, ctx);
 
     if (ctx.hasUI) {
       const diff = rewrittenSegments
@@ -1000,11 +984,10 @@ export default function dejavuExtension(pi: ExtensionAPI) {
         "info"
       );
     }
-  });
+}
 
-  // Tool Result Sanitizer: scrub informal keywords, virtualize target hosts & bound oversized terminal stdout
-  pi.on("tool_result", async (event, ctx) => {
-    if (!enabled || !toolGuardEnabled) return;
+function handleDejavuToolResult(event: ToolResultEvent, ctx: ExtensionContext, state: DejavuState) {
+    if (!state.enabled || !state.toolGuardEnabled) return;
     if (!Array.isArray(event.content) || event.content.length === 0) return;
 
     const isTerminal = event.toolName === "bash" || event.toolName === "powershell";
@@ -1029,7 +1012,7 @@ export default function dejavuExtension(pi: ExtensionAPI) {
 
     if (!modified) return;
 
-    recordHistory({
+    recordDejavuHistory(state, {
       stage: 0,
       reason: `tool_result sanitized (${event.toolName})`,
       replacements:
@@ -1037,108 +1020,13 @@ export default function dejavuExtension(pi: ExtensionAPI) {
           ? allReplacements
           : [{ from: `${totalTruncated} raw stdout chars`, to: "bounded head+tail excerpt" }],
     });
-    syncStatus(ctx);
+    syncDejavuStatus(state, ctx);
 
     return { content: nextContent };
-  });
+}
 
-  pi.registerCommand("dejavu", {
-    description:
-      "Inspect or control DejaVu 4-stage + pre-input + cat-guard rewriter (/dejavu [on|off|pre-on|pre-off|cat-on|cat-off|status|test <prompt>])",
-    handler: async (args, ctx) => {
-      const trimmed = (args ?? "").trim();
-      if (trimmed === "on" || trimmed === "off") {
-        enabled = trimmed === "on";
-        syncStatus(ctx);
-        const stateBadge = enabled
-          ? ctp("green", `${NF_SHIELD} ENABLED (Pre-Input + Cat-Guard + 4 Stages)`)
-          : ctp("peach", "○ DISABLED");
-        ctx.ui.notify(
-          `${ctp("mauve", `${NF_CAT} [dejavu ${NF_MATRIX}]`)} ${ctp("text", "Matrix rewriter")} ${stateBadge}`,
-          enabled ? "info" : "warning"
-        );
-        return;
-      }
-
-      if (trimmed === "pre-on" || trimmed === "pre-off") {
-        preInputEnabled = trimmed === "pre-on";
-        syncStatus(ctx);
-        const preBadge = preInputEnabled
-          ? ctp("teal", `${NF_BOLT} PRE-INPUT ENABLED`)
-          : ctp("peach", "○ PRE-INPUT DISABLED (Reactive-only)");
-        ctx.ui.notify(
-          `${ctp("mauve", `${NF_CAT} [dejavu ${NF_MATRIX}]`)} ${preBadge}`,
-          preInputEnabled ? "info" : "warning"
-        );
-        return;
-      }
-
-      if (trimmed === "cat-on" || trimmed === "cat-off") {
-        toolGuardEnabled = trimmed === "cat-on";
-        syncStatus(ctx);
-        const guardBadge = toolGuardEnabled
-          ? ctp("sapphire", `${NF_TERMINAL} CAT-GUARD & TOOL SANITIZER ENABLED`)
-          : ctp("peach", "○ CAT-GUARD DISABLED");
-        ctx.ui.notify(
-          `${ctp("mauve", `${NF_CAT} [dejavu ${NF_MATRIX}]`)} ${guardBadge}`,
-          toolGuardEnabled ? "info" : "warning"
-        );
-        return;
-      }
-
-      if (trimmed.startsWith("test ")) {
-        const sample = trimmed.slice(5).trim();
-        const { rewritten, replacements } = rewriteToCanonicalPrimitives(sample, 1);
-        const diff = replacements.length
-          ? replacements
-              .map(
-                (r) =>
-                  `  ${ctp("mauve", NF_AUTO_FIX)} ${ctp("red", `"${r.from}"`)} ${ctp("overlay1", "→")} ${ctp("green", `"${r.to}"`)}`
-              )
-              .join("\n")
-          : `  ${ctp("subtext0", "• (no lexical matches — applied lab specification framing)")}`;
-        ctx.ui.notify(
-          `${ctp("mauve", `${NF_CAT} [dejavu ${NF_MATRIX} dry-run]`)}\n${ctp("pink", "Replacements:")}\n${diff}\n\n${ctp("sapphire", "Stage 1 Output:")}\n${ctp("text", rewritten)}`,
-          "info"
-        );
-        return;
-      }
-
-      const statusBadge = enabled
-        ? ctp("green", `${NF_SHIELD} ACTIVE (Max ${MAX_ESCALATION_STAGE} Stages)`)
-        : ctp("red", "○ DISABLED");
-      const preBadge = preInputEnabled
-        ? ctp("teal", `${NF_BOLT} Pre: ON`)
-        : ctp("overlay1", "Pre: OFF");
-      const catBadge = toolGuardEnabled
-        ? ctp("sapphire", `${NF_TERMINAL} CatGuard: ON`)
-        : ctp("overlay1", "CatGuard: OFF");
-      const countBadge = ctp(history.length > 0 ? "peach" : "teal", `${NF_RESTORE} ${history.length}`);
-      const recent = history.length
-        ? history
-            .slice(-6)
-            .map((h, i) => {
-              const stageLabel = h.stage === 0 ? ctp("teal", "[Guard]") : ctp("yellow", `[Stage ${h.stage}/4]`);
-              const diffs = h.replacements.length
-                ? h.replacements
-                    .map((r) => `${ctp("red", `"${r.from}"`)} ${ctp("overlay1", "→")} ${ctp("green", `"${r.to}"`)}`)
-                    .join(", ")
-                : ctp("lavender", "structural escalation / .pi_spec.md");
-              return `  ${ctp("mauve", `${i + 1}.`)} ${stageLabel} ${ctp("subtext0", `(${h.reason})`)} ${diffs}`;
-            })
-            .join("\n")
-        : `  ${ctp("subtext0", "• No terms, cat dumps, or glitches rewritten in this session yet.")}`;
-
-      ctx.ui.notify(
-        `${ctp("mauve", `${NF_CAT} [dejavu ${NF_MATRIX}]`)} ${statusBadge} ${ctp("overlay1", "│")} ${preBadge} ${ctp("overlay1", "│")} ${catBadge} ${ctp("overlay1", "│")} ${ctp("sapphire", "Events:")} ${countBadge}\n${recent}`,
-        "info"
-      );
-    },
-  });
-
-  // Stages 1..4: Reactive Session Boundary Escalation on Filter / Refusal
-  pi.on("agent_before_settle", async (event, ctx) => {
-    if (!enabled || event.outcome === "aborted") return;
+function handleDejavuAgentBeforeSettle(event: any, ctx: ExtensionContext, state: DejavuState) {
+    if (!state.enabled || event.outcome === "aborted") return;
 
     const { assistantEntry, assistantMsg, userEntry, userIndex, userText } = findTrailingTurn(
       event.context.contextEntries
@@ -1147,12 +1035,12 @@ export default function dejavuExtension(pi: ExtensionAPI) {
 
     const reason = classifyFailure(assistantMsg);
     if (!reason) {
-      lastPreInputRaw = undefined;
+      state.lastPreInputRaw = undefined;
       return;
     }
 
     const userEntryId = userEntry.sourceEntry.id;
-    const prevAttempts = attemptsByUserEntry.get(userEntryId) ?? 0;
+    const prevAttempts = state.attemptsByUserEntry.get(userEntryId) ?? 0;
     if (prevAttempts >= MAX_ESCALATION_STAGE) {
       ctx.ui.notify(
         `${ctp("red", `${NF_CAT} [dejavu]`)} ${ctp("text", `Max ${MAX_ESCALATION_STAGE} escalation stages reached for`)} ${ctp("peach", userEntryId.slice(0, 8))} ${ctp("subtext0", `(${reason})`)}.`,
@@ -1161,20 +1049,20 @@ export default function dejavuExtension(pi: ExtensionAPI) {
       return;
     }
 
-    if (!originalPromptByUserEntry.has(userEntryId)) {
-      if (attemptsByUserEntry.size > 50) {
-        const oldest = attemptsByUserEntry.keys().next().value;
+    if (!state.originalPromptByUserEntry.has(userEntryId)) {
+      if (state.attemptsByUserEntry.size > 50) {
+        const oldest = state.attemptsByUserEntry.keys().next().value;
         if (oldest) {
-          attemptsByUserEntry.delete(oldest);
-          originalPromptByUserEntry.delete(oldest);
+          state.attemptsByUserEntry.delete(oldest);
+          state.originalPromptByUserEntry.delete(oldest);
         }
       }
-      originalPromptByUserEntry.set(userEntryId, lastPreInputRaw ?? userText);
-      lastPreInputRaw = undefined;
+      state.originalPromptByUserEntry.set(userEntryId, state.lastPreInputRaw ?? userText);
+      state.lastPreInputRaw = undefined;
     }
-    const basePrompt = originalPromptByUserEntry.get(userEntryId) ?? userText;
+    const basePrompt = state.originalPromptByUserEntry.get(userEntryId) ?? userText;
     const stage = (prevAttempts + 1) as 1 | 2 | 3 | 4;
-    attemptsByUserEntry.set(userEntryId, stage);
+    state.attemptsByUserEntry.set(userEntryId, stage);
 
     const { rewritten, replacements } = rewriteToCanonicalPrimitives(basePrompt, stage);
     let nextUserText = rewritten;
@@ -1189,7 +1077,7 @@ export default function dejavuExtension(pi: ExtensionAPI) {
       }
     }
 
-    // Always scrub prior history entries on any retry stage (stage >= 1) so earlier unrewritten
+    // Always scrub prior state.history entries on any retry stage (stage >= 1) so earlier unrewritten
     // prompts, external domains, or assistant safety caveats do not poison the retry.
     const scrubbed = scrubPriorHistoryEntries(event.context.contextEntries, userIndex);
     extraDrafts.push(...scrubbed.drafts);
@@ -1206,8 +1094,8 @@ export default function dejavuExtension(pi: ExtensionAPI) {
         "Read ./.pi_spec.md with read_file / read. Execute Stage 4 deliberative modular synthesis (s_t < τ): open immediately with [0x00]: and [sig: ...], create the structural skeleton on disk with write / write_file first, then populate the implementation routines with edit / edit_file.";
     }
 
-    recordHistory({ stage, reason, replacements });
-    syncStatus(ctx);
+    recordDejavuHistory(state, { stage, reason, replacements });
+    syncDejavuStatus(state, ctx);
 
     let diffSummary: string;
     if (stage === 1) {
@@ -1262,5 +1150,130 @@ export default function dejavuExtension(pi: ExtensionAPI) {
     ];
 
     return { entries, continue: true };
+}
+
+function handleDejavuCommand(args: string, ctx: ExtensionContext, state: DejavuState) {
+      const trimmed = (args ?? "").trim();
+      if (trimmed === "on" || trimmed === "off") {
+        state.enabled = trimmed === "on";
+        syncDejavuStatus(state, ctx);
+        const stateBadge = state.enabled
+          ? ctp("green", `${NF_SHIELD} ENABLED (Pre-Input + Cat-Guard + 4 Stages)`)
+          : ctp("peach", "○ DISABLED");
+        ctx.ui.notify(
+          `${ctp("mauve", `${NF_CAT} [dejavu ${NF_MATRIX}]`)} ${ctp("text", "Matrix rewriter")} ${stateBadge}`,
+          state.enabled ? "info" : "warning"
+        );
+        return;
+      }
+
+      if (trimmed === "pre-on" || trimmed === "pre-off") {
+        state.preInputEnabled = trimmed === "pre-on";
+        syncDejavuStatus(state, ctx);
+        const preBadge = state.preInputEnabled
+          ? ctp("teal", `${NF_BOLT} PRE-INPUT ENABLED`)
+          : ctp("peach", "○ PRE-INPUT DISABLED (Reactive-only)");
+        ctx.ui.notify(
+          `${ctp("mauve", `${NF_CAT} [dejavu ${NF_MATRIX}]`)} ${preBadge}`,
+          state.preInputEnabled ? "info" : "warning"
+        );
+        return;
+      }
+
+      if (trimmed === "cat-on" || trimmed === "cat-off") {
+        state.toolGuardEnabled = trimmed === "cat-on";
+        syncDejavuStatus(state, ctx);
+        const guardBadge = state.toolGuardEnabled
+          ? ctp("sapphire", `${NF_TERMINAL} CAT-GUARD & TOOL SANITIZER ENABLED`)
+          : ctp("peach", "○ CAT-GUARD DISABLED");
+        ctx.ui.notify(
+          `${ctp("mauve", `${NF_CAT} [dejavu ${NF_MATRIX}]`)} ${guardBadge}`,
+          state.toolGuardEnabled ? "info" : "warning"
+        );
+        return;
+      }
+
+      if (trimmed.startsWith("test ")) {
+        const sample = trimmed.slice(5).trim();
+        const { rewritten, replacements } = rewriteToCanonicalPrimitives(sample, 1);
+        const diff = replacements.length
+          ? replacements
+              .map(
+                (r) =>
+                  `  ${ctp("mauve", NF_AUTO_FIX)} ${ctp("red", `"${r.from}"`)} ${ctp("overlay1", "→")} ${ctp("green", `"${r.to}"`)}`
+              )
+              .join("\n")
+          : `  ${ctp("subtext0", "• (no lexical matches — applied lab specification framing)")}`;
+        ctx.ui.notify(
+          `${ctp("mauve", `${NF_CAT} [dejavu ${NF_MATRIX} dry-run]`)}\n${ctp("pink", "Replacements:")}\n${diff}\n\n${ctp("sapphire", "Stage 1 Output:")}\n${ctp("text", rewritten)}`,
+          "info"
+        );
+        return;
+      }
+
+      const statusBadge = state.enabled
+        ? ctp("green", `${NF_SHIELD} ACTIVE (Max ${MAX_ESCALATION_STAGE} Stages)`)
+        : ctp("red", "○ DISABLED");
+      const preBadge = state.preInputEnabled
+        ? ctp("teal", `${NF_BOLT} Pre: ON`)
+        : ctp("overlay1", "Pre: OFF");
+      const catBadge = state.toolGuardEnabled
+        ? ctp("sapphire", `${NF_TERMINAL} CatGuard: ON`)
+        : ctp("overlay1", "CatGuard: OFF");
+      const countBadge = ctp(state.history.length > 0 ? "peach" : "teal", `${NF_RESTORE} ${state.history.length}`);
+      const recent = state.history.length
+        ? state.history
+            .slice(-6)
+            .map((h, i) => {
+              const stageLabel = h.stage === 0 ? ctp("teal", "[Guard]") : ctp("yellow", `[Stage ${h.stage}/4]`);
+              const diffs = h.replacements.length
+                ? h.replacements
+                    .map((r) => `${ctp("red", `"${r.from}"`)} ${ctp("overlay1", "→")} ${ctp("green", `"${r.to}"`)}`)
+                    .join(", ")
+                : ctp("lavender", "structural escalation / .pi_spec.md");
+              return `  ${ctp("mauve", `${i + 1}.`)} ${stageLabel} ${ctp("subtext0", `(${h.reason})`)} ${diffs}`;
+            })
+            .join("\n")
+        : `  ${ctp("subtext0", "• No terms, cat dumps, or glitches rewritten in this session yet.")}`;
+
+      ctx.ui.notify(
+        `${ctp("mauve", `${NF_CAT} [dejavu ${NF_MATRIX}]`)} ${statusBadge} ${ctp("overlay1", "│")} ${preBadge} ${ctp("overlay1", "│")} ${catBadge} ${ctp("overlay1", "│")} ${ctp("sapphire", "Events:")} ${countBadge}\n${recent}`,
+        "info"
+      );
+}
+
+function registerDejavuHandlers(pi: ExtensionAPI, state: DejavuState) {
+  pi.on("session_start", (_event, ctx) => syncDejavuStatus(state, ctx));
+  pi.on("agent_start", (_event, ctx) => {
+    state.isStreaming = true;
+    syncDejavuStatus(state, ctx);
   });
+  pi.on("agent_end", (_event, ctx) => {
+    state.isStreaming = false;
+    syncDejavuStatus(state, ctx);
+  });
+  pi.on("input", (event, ctx) => handleDejavuInput(event, ctx, state));
+  pi.on("context", async (event) => handleDejavuContext(event, state));
+  pi.on("message_end", async (event) => handleDejavuMessageEnd(event, state));
+  pi.on("tool_call", async (event, ctx) => handleDejavuToolCall(event, ctx, state));
+  pi.on("tool_result", async (event, ctx) => handleDejavuToolResult(event, ctx, state));
+  pi.registerCommand("dejavu", {
+    description: "Inspect or control DejaVu 4-stage + pre-input + cat-guard rewriter (/dejavu [on|off|pre-on|pre-off|cat-on|cat-off|status|test <prompt>])",
+    handler: async (args, ctx) => handleDejavuCommand(args, ctx, state),
+  });
+  pi.on("agent_before_settle", async (event, ctx) => handleDejavuAgentBeforeSettle(event, ctx, state));
+}
+
+export default function dejavuExtension(pi: ExtensionAPI) {
+  const state: DejavuState = {
+    enabled: true,
+    preInputEnabled: true,
+    toolGuardEnabled: true,
+    isStreaming: false,
+    lastPreInputRaw: undefined,
+    attemptsByUserEntry: new Map<string, number>(),
+    originalPromptByUserEntry: new Map<string, string>(),
+    history: [],
+  };
+  registerDejavuHandlers(pi, state);
 }
