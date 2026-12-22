@@ -21,8 +21,9 @@ export async function fixture(t) {
     fs.rmSync(dir, { recursive: true, force: true });
   });
   let reserve = 700_000;
+  let defaultReserve;
   const retry = { enabled: false, maxRetries: 0, baseDelayMs: 1 };
-  t.mock.method(sdk.SettingsManager, 'create', () => ({ getCompactionReserveTokens: () => reserve, getRetrySettings: () => retry }));
+  t.mock.method(sdk.SettingsManager, 'create', () => ({ getCompactionReserveTokens: (model) => (model ? reserve : defaultReserve ?? reserve), getRetrySettings: () => retry }));
   const source = fileURLToPath(new URL('../../agent/extensions/compact-checkpoints.ts', import.meta.url));
   const loaded = await loadExtensions([source], root, bus);
   assert.deepEqual(loaded.errors, []);
@@ -51,5 +52,5 @@ export async function fixture(t) {
   };
   const event = (name, value = {}, context = ctx) => handlers.get(name)[0](value, context);
   return { dir, bus, ctx, notices, styles, event, dispatched, resume, status: () => statuses.get('compact-checkpoints'),
-    setTokens: (next) => { tokens = next; }, setReserve: (next) => { reserve = next; } };
+    setTokens: (next) => { tokens = next; }, setReserve: (next) => { reserve = next; }, setDefaultReserve: (next) => { defaultReserve = next; } };
 }

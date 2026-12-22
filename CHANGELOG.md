@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compact checkpoints now work with `claude-cli` models that have their own `reserveTokens` override. The `COMPACT` status appears, the checkpoint is saved, and an automatic compaction continues in a new session. Your thresholds stay the same.
+- Fresh installs compact `claude-cli/claude-opus-5-6` and `claude-cli/claude-sonnet-5-6` at about 58% of the window, like the other 1M `claude-cli` models. Sync does not add these overrides to existing settings.
+
 ## [2.1.1] - 2026-12-14
 
 - Simplify the internals of sync-config and the Scientific Engineering and DejaVu extensions. Commands, sync results, experiment runs and DejaVu rewrites work as before.

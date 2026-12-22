@@ -86,7 +86,7 @@ Config sync also seeds 30% handoff defaults for these model references:
 - `cliproxy/gemini-3.8-flash-high`: 700,000 reserved tokens for a 1,000,000-token window.
 - `xingchiapi/gpt-6.1-sol`: 700,000 reserved tokens for a 1,000,000-token window.
 
-Pi compacts when usage exceeds 30% of those windows. After a successful automatic handoff, Capsule saves the checkpoint and waits for the run to settle. In interactive and RPC modes, it then creates a new session linked to the previous session. The new session receives the handoff summary and retained recent messages, then continues the task. Manual compaction saves a checkpoint without creating a session. An aborted run or a checkpoint save failure prevents the automatic session change.
+Pi compacts when usage exceeds 30% of those windows. `claude-cli` models use the same handoff at the threshold you set in `compaction.modelOverrides`. A `claude-cli` model without its own override gets normal Pi compaction. After a successful automatic handoff, Capsule saves the checkpoint and waits for the run to settle. In interactive and RPC modes, it then creates a new session linked to the previous session. The new session receives the handoff summary and retained recent messages, then continues the task. Manual compaction saves a checkpoint without creating a session. An aborted run or a checkpoint save failure prevents the automatic session change.
 
 Sync adds a default only when both the global reserve and that model's override are absent. Sync preserves other compaction settings, including disabled compaction. Reload or restart Pi after updating.
 

@@ -20,6 +20,34 @@ test('packaged settings trigger native compaction just above 30% used context fo
   }
 });
 
+test('packaged settings compact every 1M claude-cli model at the same point', () => {
+  const { modelOverrides } = JSON.parse(fs.readFileSync(new URL('../agent/settings.json', import.meta.url), 'utf8')).compaction;
+  for (const id of ['claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5-6'])
+    assert.equal(modelOverrides[`claude-cli/${id}`]?.reserveTokens, 419_430, id);
+});
+
+test('claude-cli models show and use the threshold set for that model', async (t) => {
+  const h = await fixture(t);
+  h.ctx.model = { ...h.ctx.model, provider: 'claude-cli', id: 'claude-opus-5-6' };
+  h.setReserve(419_430);
+  h.event('turn_end');
+  assert.equal(h.status(), undefined, 'no badge without an override for the model');
+  h.setDefaultReserve(16_384);
+  h.event('turn_end');
+  assert.equal(h.status(), '○ 󰘨 compact: @58.1% · ~434.5k left');
+  const skill = path.join(h.dir, 'skills', 'handoff', 'SKILL.md');
+  fs.mkdirSync(path.dirname(skill), { recursive: true });
+  fs.writeFileSync(skill, 'Preserve the unfinished task.');
+  h.ctx.modelRegistry = { streamSimple: () => ({ result: async () => ({ role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Saved handoff' }],
+    usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } }) }) };
+  const compact = (reserveTokens) => h.event('session_before_compact', { signal: new AbortController().signal, preparation: {
+    settings: { reserveTokens }, firstKeptEntryId: 'kept', tokensBefore: 580_571, turnPrefixMessages: [],
+    messagesToSummarize: [{ role: 'user', content: 'Task', timestamp: 1 }], fileOps: { read: new Set(), written: new Set(), edited: new Set() } } });
+  assert.equal((await compact(419_430)).compaction.details.handoff, true);
+  h.setReserve(16_384);
+  assert.equal(await compact(16_384), undefined);
+});
+
 test('packaged compact footer preserves threshold, unknown usage and non-TUI behavior', async (t) => {
   const h = await fixture(t);
   h.event('turn_end');

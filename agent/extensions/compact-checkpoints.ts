@@ -11,7 +11,12 @@ const handoffWindows = new Map([
 	["xingchiapi/gpt-6.1-sol", 1_000_000],
 ]);
 
-function handoffReserve(model: ExtensionContext["model"]) {
+function handoffReserve(model: ExtensionContext["model"], settings: SettingsManager) {
+	// claude-cli models hand off at whatever threshold the user set for that model.
+	if (model?.provider === "claude-cli") {
+		const reserve = settings.getCompactionReserveTokens(model);
+		return reserve === settings.getCompactionReserveTokens() ? undefined : reserve;
+	}
 	if (model && handoffWindows.get(`${model.provider}/${model.id}`) === model.contextWindow) {
 		return model.contextWindow * 7 / 10;
 	}
@@ -49,7 +54,7 @@ export default function (pi: ExtensionAPI) {
 		if (ctx.mode !== "tui") return;
 		lastCtx = ctx;
 		const scope = `${ctx.sessionManager?.getSessionId?.() ?? ""}:${ctx.model?.provider ?? ""}/${ctx.model?.id ?? ""}`;
-		const reserve = handoffReserve(ctx.model);
+		const reserve = handoffReserve(ctx.model, getSettings(ctx));
 		const usage = reserve !== undefined && getSettings(ctx).getCompactionReserveTokens(ctx.model) === reserve ? ctx.getContextUsage() : undefined;
 		if (!usage || reserve === undefined) {
 			pi.events?.emit("pi-pulse:telemetry:v1", { kind: "compact", scope, data: null });
@@ -147,7 +152,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_before_compact", async (event, ctx) => {
 		const { model } = ctx;
 		const { preparation, signal } = event;
-		if (!model || preparation.settings.reserveTokens !== handoffReserve(model)) return;
+		if (!model || preparation.settings.reserveTokens !== handoffReserve(model, getSettings(ctx))) return;
 		try {
 			const skillPath = pi.getCommands().find((command) => command.source === "skill" && command.name === "skill:handoff")?.sourceInfo.path
 				?? join(getAgentDir(), "skills/handoff/SKILL.md");
