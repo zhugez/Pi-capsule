@@ -5,9 +5,6 @@ import { compact, convertToLlm, getAgentDir, SettingsManager, stripFrontmatter, 
 const statusKey = "compact-checkpoints";
 const handoffWindows = new Map([
 	["codex-pool/gpt-6.2-sol", 1_050_000],
-	["cliproxy/gemini-3.8-flash-high", 1_000_000],
-	["tuoke/gpt-6.1-sol", 1_000_000],
-	["tuoke/gpt-6-sol", 1_000_000],
 	["xingchiapi/gpt-6.1-sol", 1_000_000],
 ]);
 

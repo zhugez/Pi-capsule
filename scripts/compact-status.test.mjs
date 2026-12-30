@@ -9,7 +9,6 @@ test('packaged settings trigger native compaction just above 30% used context fo
   const settings = sdk.SettingsManager.inMemory(packaged);
   for (const [provider, id, contextWindow] of [
     ['codex-pool', 'gpt-6.2-sol', 1_050_000],
-    ['cliproxy', 'gemini-3.8-flash-high', 1_000_000],
     ['xingchiapi', 'gpt-6.1-sol', 1_000_000],
   ]) {
     const compaction = settings.getCompactionSettings({ provider, id });

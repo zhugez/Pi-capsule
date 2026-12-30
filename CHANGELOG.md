@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove the `cliproxy` and `tuoke` providers and their handoff defaults. Restore no longer asks for `CLIPROXY_API_KEY` or `TUOKE_API_KEY`. Providers already in your own `models.json` stay as they are.
+
 ## [2.1.2] - 2026-12-23
 
 - Compact checkpoints now work with `claude-cli` models that have their own `reserveTokens` override. The `COMPACT` status appears, the checkpoint is saved, and an automatic compaction continues in a new session. Your thresholds stay the same.

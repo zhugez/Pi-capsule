@@ -131,13 +131,12 @@ test('ships compact 30% defaults to fresh and existing installs without replacin
   const packaged = JSON.parse(fs.readFileSync(new URL('../agent/settings.json', import.meta.url), 'utf8'));
   const defaults = {
     'codex-pool/gpt-6.2-sol': { reserveTokens: 735000 },
-    'cliproxy/gemini-3.8-flash-high': { reserveTokens: 700000 },
     'xingchiapi/gpt-6.1-sol': { reserveTokens: 700000 },
   };
   for (const compaction of [
     undefined,
     { enabled: false, keepRecentTokens: 12000 },
-    { enabled: true, keepRecentTokens: 12000, modelOverrides: { 'codex-pool/gpt-6.2-sol': { reserveTokens: 12345 }, 'cliproxy/gemini-3.8-flash-high': {}, 'local/model': { reserveTokens: 42 } } },
+    { enabled: true, keepRecentTokens: 12000, modelOverrides: { 'codex-pool/gpt-6.2-sol': { reserveTokens: 12345 }, 'xingchiapi/gpt-6.1-sol': {}, 'local/model': { reserveTokens: 42 } } },
     { enabled: true, modelOverrides: { 'xingchiapi/gpt-6.1-sol': null } },
     { modelOverrides: null },
   ]) {
@@ -178,7 +177,7 @@ test('sync seeds a missing compaction profile but preserves the effective explic
     const f = fixture(t);
     fs.writeFileSync(path.join(f.repo, 'agent', 'settings.json'), JSON.stringify(packaged));
     const local = { defaultModel: 'local-model' };
-    if (reserveTokens !== undefined) local.compaction = { reserveTokens, keepRecentTokens: 12000, modelOverrides: { 'codex-pool/gpt-6.2-sol': { reserveTokens: 12345 }, 'cliproxy/gemini-3.8-flash-high': {} } };
+    if (reserveTokens !== undefined) local.compaction = { reserveTokens, keepRecentTokens: 12000, modelOverrides: { 'codex-pool/gpt-6.2-sol': { reserveTokens: 12345 }, 'xingchiapi/gpt-6.1-sol': {} } };
     fs.writeFileSync(path.join(f.target, 'settings.json'), JSON.stringify(local));
     const result = f.run();
     assert.equal(result.status, 0, result.stderr);
@@ -186,7 +185,7 @@ test('sync seeds a missing compaction profile but preserves the effective explic
     assert.equal(actual.defaultModel, 'local-model');
     if (local.compaction) assert.deepEqual(actual.compaction, local.compaction);
     const settings = SettingsManager.inMemory(actual);
-    for (const [provider, id, fallback] of [['codex-pool', 'gpt-6.2-sol', 735000], ['cliproxy', 'gemini-3.8-flash-high', 700000], ['xingchiapi', 'gpt-6.1-sol', 700000]]) {
+    for (const [provider, id, fallback] of [['codex-pool', 'gpt-6.2-sol', 735000], ['xingchiapi', 'gpt-6.1-sol', 700000]]) {
       const expected = reserveTokens === undefined ? fallback : provider === 'codex-pool' ? 12345 : reserveTokens;
       assert.equal(settings.getCompactionReserveTokens({ provider, id }), expected);
     }

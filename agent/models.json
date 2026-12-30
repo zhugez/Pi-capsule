@@ -1,47 +1,4 @@
 {
   "$schema": "https://pi.dev/schemas/models.schema.json",
-  "providers": {
-    "cliproxy": {
-      "baseUrl": "http://127.0.0.1:8317/v1",
-      "api": "openai-completions",
-      "apiKey": "$CLIPROXY_API_KEY",
-      "models": [
-        {
-          "id": "gemini-3.8-flash-high",
-          "name": "Gemini 3.8 Flash High",
-          "contextWindow": 1000000,
-          "maxTokens": 65536
-        }
-      ]
-    },
-    "tuoke": {
-      "baseUrl": "https://tuokeapi.com/v1",
-      "api": "openai-completions",
-      "apiKey": "$TUOKE_API_KEY",
-      "models": [
-        {
-          "id": "gpt-6.1-sol",
-          "name": "Tuoke · GPT-6.1 Sol",
-          "reasoning": true,
-          "contextWindow": 1000000,
-          "maxTokens": 32000,
-          "input": [
-            "text",
-            "image"
-          ]
-        },
-        {
-          "id": "gpt-6-sol",
-          "name": "Tuoke · GPT-6 Sol",
-          "reasoning": true,
-          "contextWindow": 1000000,
-          "maxTokens": 32000,
-          "input": [
-            "text",
-            "image"
-          ]
-        }
-      ]
-    }
-  }
+  "providers": {}
 }
