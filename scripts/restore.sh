@@ -99,6 +99,12 @@ if ! command -v exom >/dev/null; then
   cargo install --git https://github.com/zhugez/ExoMind 2>/dev/null || true
 fi
 
+# agy: official Antigravity CLI (pi-pulse Antigravity Pool provider). Large one-time
+# download to ~/.local/bin/agy. Sign in afterwards with:  agy login
+if ! command -v agy >/dev/null; then
+  curl -fsSL https://antigravity.google/cli/install.sh | bash || echo "warn: agy install failed; see https://antigravity.google/cli" >&2
+fi
+
 # crapper + mutator: ub-mode's CRAP and mutation gates, behind pi-pulse's /crap and /mutator.
 # mutator reads function namespaces from ../crapper, so they must stay siblings, and both
 # launchers resolve their own directory (a symlink would break them), hence the wrappers.
@@ -119,4 +125,5 @@ echo "restored to $DST"
 jq -r '.. | .apiKey? | select(type=="string" and startswith("$")) | "set env var: " + gsub("[${}]"; "")' "$SRC/models.json" 2>/dev/null
 echo 'then run: export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"'
 echo "          pi   (missing npm:/git: packages install on first startup), then /login for OAuth providers"
+echo "Antigravity Pool: run  agy login   to sign in (agy was installed above)."
 echo "per repo: git gate   (no-mistakes init + plain git push goes through the gate)"

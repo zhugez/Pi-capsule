@@ -124,6 +124,15 @@ if (-not (Has 'exom') -and (Has 'cargo')) {
   catch { Write-Warning "exom: $_ (on a linker error, open a NEW terminal after the Build Tools install and rerun: cargo install --git https://github.com/zhugez/ExoMind)" }
 }
 
+# agy: official Antigravity CLI (pi-pulse Antigravity Pool provider). Large one-time
+# download to %LOCALAPPDATA%\agy\bin. Sign in afterwards with:  agy login
+if (-not (Has 'agy')) {
+  Write-Host 'installing Antigravity CLI (agy) ... large, one-time download'
+  try { Invoke-RestMethod https://antigravity.google/cli/install.ps1 | Invoke-Expression } catch { Write-Warning "agy: $_" }
+  $agyBin = Join-Path $env:LOCALAPPDATA 'agy\bin'
+  if ((Test-Path $agyBin) -and -not (($env:Path -split ';') -contains $agyBin)) { $env:Path = "$agyBin;$env:Path" }
+}
+
 # --- git ------------------------------------------------------------------------
 if (Has 'git') {
   # Global pre-commit hook (gitleaks). Git for Windows runs hooks through its bundled sh.
@@ -154,4 +163,5 @@ if (Test-Path $modelsSrc) {
   }
 }
 Write-Host 'then open a NEW terminal and run: pi   (missing npm:/git: packages install on first startup), then /login for OAuth providers'
+Write-Host 'Antigravity Pool: run  agy login   to sign in (agy was installed above).'
 Write-Host 'per repo: git gate   (no-mistakes init + plain git push goes through the gate)'
