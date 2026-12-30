@@ -4,5 +4,6 @@
   "colorScheme": "dark",
   "screenshotDir": "/home/dev/.agent-browser/screenshots",
   "screenshotFormat": "png",
-  "args": "--disable-gpu,--no-sandbox,--disable-dev-shm-usage"
+  "args": "--disable-gpu,--no-sandbox,--disable-dev-shm-usage",
+  "engine": "obscura"
 }

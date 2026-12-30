@@ -99,14 +99,22 @@ if (-not (Has 'pi')) {
   else { Write-Warning 'pi: Bun not found. Install it from https://bun.sh, then rerun.' }
 }
 
-# agent-browser: browser automation CLI for AI agents (--trust runs its binary postinstall).
+# agent-browser: browser automation CLI. Default engine is Obscura, which has no
+# native Windows build, so install the CLI only (no Chrome download). Engine
+# selection comes from the restored ~/.agent-browser/config.json ("engine":"obscura").
 if (-not (Has 'agent-browser') -and (Has 'bun')) {
-  try { bun add -g --trust agent-browser; agent-browser install } catch { Write-Warning "agent-browser: $_" }
+  try { bun add -g agent-browser } catch { Write-Warning "agent-browser: $_" }
+  Write-Host 'agent-browser: Obscura has no native Windows binary. Run browser automation under WSL to use Obscura, or run "agent-browser install" to download Chrome on native Windows.'
 }
 
-# exom: ExoMind knowledge & memory runtime.
+# exom: ExoMind memory runtime (Rust). cargo build needs the MSVC C++ linker
+# (link.exe); skip with a hint when absent instead of dumping a long build error.
 if (-not (Has 'exom') -and (Has 'cargo')) {
-  try { cargo install --git https://github.com/zhugez/ExoMind } catch { Write-Warning "exom: $_" }
+  if (Has 'link') {
+    try { cargo install --git https://github.com/zhugez/ExoMind } catch { Write-Warning "exom: $_" }
+  } else {
+    Write-Warning 'exom: skipped (optional). Needs the MSVC C++ build tools. Install them with:  winget install -e --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet --add Microsoft.VisualStudio.Workload.VCTools"  then:  cargo install --git https://github.com/zhugez/ExoMind'
+  }
 }
 
 # --- git ------------------------------------------------------------------------

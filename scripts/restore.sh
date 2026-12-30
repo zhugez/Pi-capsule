@@ -67,9 +67,26 @@ if ! command -v bun >/dev/null; then
   curl -fsSL https://bun.sh/install | bash || printf '%s\n' 'bun: install failed; see https://bun.sh' >&2
 fi
 
-# agent-browser: browser automation CLI for AI agents (--trust runs its binary postinstall)
+# agent-browser: browser automation CLI. Default engine is Obscura (headless Rust
+# engine) via ~/.agent-browser/config.json; install its binary instead of Chrome.
 if ! command -v agent-browser >/dev/null && command -v bun >/dev/null; then
-  bun add -g --trust agent-browser 2>/dev/null && agent-browser install 2>/dev/null || true
+  bun add -g agent-browser 2>/dev/null || true
+fi
+# Obscura engine binary (h4ckf0r0day/obscura). Linux/macOS only; no Windows build.
+if ! command -v obscura >/dev/null; then
+  case "$(uname -m)" in x86_64|amd64) oarch=x86_64 ;; aarch64|arm64) oarch=aarch64 ;; *) oarch= ;; esac
+  case "$(uname -s)" in Linux) oos=linux ;; Darwin) oos=macos ;; *) oos= ;; esac
+  if [ -n "$oarch" ] && [ -n "$oos" ]; then
+    mkdir -p "$HOME/.local/bin"; otmp="$(mktemp -d)"
+    ourl="https://github.com/h4ckf0r0day/obscura/releases/latest/download/obscura-$oarch-$oos.tar.gz"
+    if curl -fsSL "$ourl" -o "$otmp/o.tgz" 2>/dev/null && tar xzf "$otmp/o.tgz" -C "$otmp" 2>/dev/null; then
+      ob="$(find "$otmp" -type f -name obscura | head -1)"
+      [ -n "$ob" ] && install -m755 "$ob" "$HOME/.local/bin/obscura" && echo "installed obscura ($oos/$oarch)"
+    else
+      echo "warn: obscura download failed ($ourl). Run 'agent-browser install' for Chrome, or set engine in ~/.agent-browser/config.json" >&2
+    fi
+    rm -rf "$otmp"
+  fi
 fi
 
 # modern-web-guidance: modern web best practices and browser compatibility CLI
