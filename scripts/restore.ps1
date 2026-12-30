@@ -107,14 +107,21 @@ if (-not (Has 'agent-browser') -and (Has 'bun')) {
   Write-Host 'agent-browser: Obscura has no native Windows binary. Run browser automation under WSL to use Obscura, or run "agent-browser install" to download Chrome on native Windows.'
 }
 
-# exom: ExoMind memory runtime (Rust). cargo build needs the MSVC C++ linker
-# (link.exe); skip with a hint when absent instead of dumping a long build error.
+# exom: ExoMind memory runtime (Rust/MSVC). The cargo build needs the MSVC C++
+# toolchain (link.exe). When it is absent, install the VS Build Tools VCTools
+# workload first (large, one-time), then build. cargo locates link.exe via vswhere,
+# so no Developer Prompt or PATH change is required.
 if (-not (Has 'exom') -and (Has 'cargo')) {
-  if (Has 'link') {
-    try { cargo install --git https://github.com/zhugez/ExoMind } catch { Write-Warning "exom: $_" }
-  } else {
-    Write-Warning 'exom: skipped (optional). Needs the MSVC C++ build tools. Install them with:  winget install -e --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet --add Microsoft.VisualStudio.Workload.VCTools"  then:  cargo install --git https://github.com/zhugez/ExoMind'
+  if (-not (Has 'link') -and (Has 'winget')) {
+    Write-Host 'exom: installing Visual Studio Build Tools (C++ workload) ... large, one-time download'
+    try {
+      winget install -e --id Microsoft.VisualStudio.2022.BuildTools `
+        --accept-package-agreements --accept-source-agreements `
+        --override '--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+    } catch { Write-Warning "VS Build Tools: $_" }
   }
+  try { cargo install --git https://github.com/zhugez/ExoMind }
+  catch { Write-Warning "exom: $_ (on a linker error, open a NEW terminal after the Build Tools install and rerun: cargo install --git https://github.com/zhugez/ExoMind)" }
 }
 
 # --- git ------------------------------------------------------------------------
