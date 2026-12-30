@@ -45,7 +45,22 @@ if (-not (Has 'node')) { Winget-Install 'OpenJS.NodeJS.LTS' }
 if (-not (Has 'git'))  { throw 'git still not on PATH. Open a new terminal and rerun.' }
 if (-not (Has 'node')) { throw 'node still not on PATH. Open a new terminal and rerun.' }
 
-# 2. Clone or update the capsule.
+# 2. Bun + Pi (the coding agent). restore.ps1 also does this idempotently.
+$bunBin = Join-Path $(if ($env:BUN_INSTALL) { $env:BUN_INSTALL } else { Join-Path $HOME '.bun' }) 'bin'
+if (-not (Has 'bun')) {
+  Write-Host 'installing Bun ...'
+  powershell -NoProfile -ExecutionPolicy Bypass -c 'irm bun.sh/install.ps1 | iex'
+}
+if ((Test-Path $bunBin) -and -not (($env:Path -split ';') -contains $bunBin)) { $env:Path = "$bunBin;$env:Path" }
+if (-not (Has 'bun')) { throw 'bun still not on PATH. Open a new terminal and rerun.' }
+if (-not (Has 'pi')) {
+  Write-Host 'installing Pi (@earendil-works/pi-coding-agent) ...'
+  bun add -g '@earendil-works/pi-coding-agent'
+  $piBin = Join-Path $HOME '.local\bin'
+  if ((Test-Path $piBin) -and -not (($env:Path -split ';') -contains $piBin)) { $env:Path = "$piBin;$env:Path" }
+}
+
+# 3. Clone or update the capsule.
 if (Test-Path (Join-Path $Dir '.git')) {
   Write-Host "updating existing capsule at $Dir"
   git -C $Dir fetch --depth 1 origin $Branch
@@ -57,7 +72,7 @@ if (Test-Path (Join-Path $Dir '.git')) {
   git clone --branch $Branch --depth 1 $Repo $Dir
 }
 
-# 3. Run the full restore (Bun, Pi, companion CLIs, config, dotfiles).
+# 4. Run the full restore (companion CLIs, config, dotfiles; Bun/Pi already present).
 $restore = Join-Path $Dir 'scripts\restore.ps1'
 if (-not (Test-Path $restore)) { throw "restore.ps1 not found at $restore" }
 Write-Host '== running restore.ps1 =='
