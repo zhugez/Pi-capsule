@@ -4,31 +4,28 @@ import path from 'node:path';
 import test from 'node:test';
 import { fixture, sdk } from './test-helpers/compact-fixture.mjs';
 
-test('packaged settings trigger native compaction just above 30% used context for supported profile models', () => {
+test('packaged settings compact supported 1M models just above 400k tokens', () => {
   const packaged = JSON.parse(fs.readFileSync(new URL('../agent/settings.json', import.meta.url), 'utf8'));
   const settings = sdk.SettingsManager.inMemory(packaged);
   for (const [provider, id, contextWindow] of [
     ['codex-pool', 'gpt-6.2-sol', 1_050_000],
     ['xingchiapi', 'gpt-6.1-sol', 1_000_000],
+    ['antigravity-pool', 'gemini-4-hydrogen', 1_048_576],
+    ['antigravity-pool', 'claude-opus-5-5', 1_000_000],
+    ['anthropic', 'claude-opus-5', 1_000_000],
+    ...['claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5-6'].map((id) => ['claude-cli', id, 1_000_000]),
   ]) {
     const compaction = settings.getCompactionSettings({ provider, id });
-    const limit = contextWindow * 3 / 10;
-    assert.equal(compaction.reserveTokens, contextWindow - limit);
-    assert.equal(sdk.shouldCompact(limit, contextWindow, compaction), false);
-    assert.equal(sdk.shouldCompact(limit + 1, contextWindow, compaction), true);
+    assert.equal(sdk.shouldCompact(400_000, contextWindow, compaction), false, id);
+    assert.equal(sdk.shouldCompact(400_001, contextWindow, compaction), true, id);
   }
-});
-
-test('packaged settings compact every 1M claude-cli model at the same point', () => {
-  const { modelOverrides } = JSON.parse(fs.readFileSync(new URL('../agent/settings.json', import.meta.url), 'utf8')).compaction;
-  for (const id of ['claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5-6'])
-    assert.equal(modelOverrides[`claude-cli/${id}`]?.reserveTokens, 419_430, id);
 });
 
 test('claude-cli models show and use the threshold set for that model', async (t) => {
   const h = await fixture(t);
   h.ctx.model = { ...h.ctx.model, provider: 'claude-cli', id: 'claude-opus-5-6' };
   h.setReserve(419_430);
+  h.setDefaultReserve(419_430);
   h.event('turn_end');
   assert.equal(h.status(), undefined, 'no badge without an override for the model');
   h.setDefaultReserve(16_384);
@@ -59,8 +56,10 @@ test('packaged compact footer preserves threshold, unknown usage and non-TUI beh
   const before = h.status();
   h.event('turn_end', {}, { ...h.ctx, mode: 'rpc' });
   assert.equal(h.status(), before);
-  h.setReserve(699_999); h.event('turn_end');
-  assert.equal(h.status(), undefined);
+  h.setReserve(600_000); h.event('turn_end');
+  assert.equal(h.status(), '○ 󰘨 compact: @40% · usage unknown', 'follows the threshold set for the model');
+  h.setReserve(16_384); h.event('turn_end');
+  assert.equal(h.status(), undefined, 'no badge without an override for the model');
   h.setReserve(700_000);
   h.event('model_select', {}, { ...h.ctx, model: { ...h.ctx.model, provider: 'other' } });
   assert.equal(h.status(), undefined);

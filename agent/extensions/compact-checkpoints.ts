@@ -9,14 +9,10 @@ const handoffWindows = new Map([
 ]);
 
 function handoffReserve(model: ExtensionContext["model"], settings: SettingsManager) {
-	// claude-cli models hand off at whatever threshold the user set for that model.
-	if (model?.provider === "claude-cli") {
-		const reserve = settings.getCompactionReserveTokens(model);
-		return reserve === settings.getCompactionReserveTokens() ? undefined : reserve;
-	}
-	if (model && handoffWindows.get(`${model.provider}/${model.id}`) === model.contextWindow) {
-		return model.contextWindow * 7 / 10;
-	}
+	if (!model || (model.provider !== "claude-cli" && handoffWindows.get(`${model.provider}/${model.id}`) !== model.contextWindow)) return;
+	// Hand off at whatever threshold the user set for that model.
+	const reserve = settings.getCompactionReserveTokens(model);
+	return reserve === settings.getCompactionReserveTokens() ? undefined : reserve;
 }
 
 function warn(ctx: ExtensionContext, message: string, error: unknown) {

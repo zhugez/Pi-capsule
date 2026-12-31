@@ -15,7 +15,7 @@ A portable capsule for my [Pi Coding Agent](https://pi.dev) setup ([Live Console
 - **Providers** — custom `models.json` providers, with literal API keys swapped for `$ENV_VAR` references.
 - **Extensions & prompts** — Capsule supplies its own extensions and prompts. Pi Pulse supplies shared workflows, including `/btw`, `/skill:impeccable`, and `/skill:humanizer`. Keep the Pulse package in the restored settings. Do not install separate copies of these resources.
 - **Subagents** — Capsule restores `npm:pi-subagents`. Use its built-in reviewer for independent review and managed worktrees when multiple authorized agents need to edit in parallel.
-- **Compact checkpoints** — preserve the configured 30% handoff on supported models and save private Markdown checkpoints under `~/.pi/agent/compact-checkpoints/`. Compact appears in the Pulse session dock, with a footer fallback when that dock is unavailable. The extension leaves other reserve settings unchanged. Remove any separately installed copy of `compact-checkpoints.ts` before reloading Capsule.
+- **Compact checkpoints** — hand off at the threshold set for each supported model and save private Markdown checkpoints under `~/.pi/agent/compact-checkpoints/`. Compact appears in the Pulse session dock, with a footer fallback when that dock is unavailable. The extension leaves other reserve settings unchanged. Remove any separately installed copy of `compact-checkpoints.ts` before reloading Capsule.
 - **Integrated pi-pulse extension suite** — automatically synced via `git:github.com/zhugez/pi-pulse`:
   - **Goal Planner (`/goal`)** — conversational goal planning with subtasks, persistent progress tracking, and independent verification auditor.
   - **Interactive Todo (`todo`, `/todos`)** — persistent task engine with state machine (`pending` → `in_progress` → `completed`), dependency blockers (`blockedBy`), active spinner form labels, and live visual task board.
@@ -80,12 +80,12 @@ Config sync preserves existing package filters, including skill exclusions from 
 
 Updates follow the package's installation ref. For default-branch installs, reviewed changes must reach `master` before `pi update --extensions` can distribute them.
 
-Config sync also seeds 30% handoff defaults for these model references:
+Config sync also seeds 400,000-token handoff defaults for these model references:
 
-- `codex-pool/gpt-6.2-sol`: 735,000 reserved tokens for a 1,050,000-token window.
-- `xingchiapi/gpt-6.1-sol`: 700,000 reserved tokens for a 1,000,000-token window.
+- `codex-pool/gpt-6.2-sol`: 650,000 reserved tokens for a 1,050,000-token window.
+- `xingchiapi/gpt-6.1-sol`: 600,000 reserved tokens for a 1,000,000-token window.
 
-Pi compacts when usage exceeds 30% of those windows. `claude-cli` models use the same handoff at the threshold you set in `compaction.modelOverrides`. A `claude-cli` model without its own override gets normal Pi compaction. After a successful automatic handoff, Capsule saves the checkpoint and waits for the run to settle. In interactive and RPC modes, it then creates a new session linked to the previous session. The new session receives the handoff summary and retained recent messages, then continues the task. Manual compaction saves a checkpoint without creating a session. An aborted run or a checkpoint save failure prevents the automatic session change.
+Pi compacts when usage exceeds 400,000 tokens. These two models and all `claude-cli` models hand off at the threshold you set in `compaction.modelOverrides`. Without its own override, a model gets normal Pi compaction. After a successful automatic handoff, Capsule saves the checkpoint and waits for the run to settle. In interactive and RPC modes, it then creates a new session linked to the previous session. The new session receives the handoff summary and retained recent messages, then continues the task. Manual compaction saves a checkpoint without creating a session. An aborted run or a checkpoint save failure prevents the automatic session change.
 
 Sync adds a default only when both the global reserve and that model's override are absent. Sync preserves other compaction settings, including disabled compaction. Reload or restart Pi after updating.
 

@@ -35,10 +35,10 @@
   "compaction": {
     "modelOverrides": {
       "codex-pool/gpt-6.2-sol": {
-        "reserveTokens": 735000
+        "reserveTokens": 650000
       },
       "xingchiapi/gpt-6.1-sol": {
-        "reserveTokens": 700000
+        "reserveTokens": 600000
       },
       "openai-codex/gpt-5.6-luna": {
         "reserveTokens": 108800
@@ -62,7 +62,7 @@
         "reserveTokens": 200000
       },
       "anthropic/claude-fable-5": {
-        "reserveTokens": 400000
+        "reserveTokens": 600000
       },
       "anthropic/claude-haiku-4-5": {
         "reserveTokens": 80000
@@ -77,16 +77,16 @@
         "reserveTokens": 80000
       },
       "anthropic/claude-opus-4-6": {
-        "reserveTokens": 400000
+        "reserveTokens": 600000
       },
       "anthropic/claude-opus-4-7": {
-        "reserveTokens": 400000
+        "reserveTokens": 600000
       },
       "anthropic/claude-opus-4-8": {
-        "reserveTokens": 400000
+        "reserveTokens": 600000
       },
       "anthropic/claude-opus-5": {
-        "reserveTokens": 400000
+        "reserveTokens": 600000
       },
       "anthropic/claude-sonnet-4-5": {
         "reserveTokens": 400000
@@ -95,10 +95,10 @@
         "reserveTokens": 400000
       },
       "anthropic/claude-sonnet-4-6": {
-        "reserveTokens": 400000
+        "reserveTokens": 600000
       },
       "anthropic/claude-sonnet-5": {
-        "reserveTokens": 400000
+        "reserveTokens": 600000
       },
       "antigravity/gemini-3.8-flash": {
         "reserveTokens": 419430
@@ -158,13 +158,13 @@
         "reserveTokens": 52429
       },
       "claude-cli/claude-fable-5": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-fable-5-1": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-fable-5-2": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-haiku-4-5": {
         "reserveTokens": 81920
@@ -173,7 +173,7 @@
         "reserveTokens": 81920
       },
       "claude-cli/claude-haiku-5-5": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-opus-4-5": {
         "reserveTokens": 81920
@@ -182,22 +182,22 @@
         "reserveTokens": 81920
       },
       "claude-cli/claude-opus-4-6": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-opus-4-7": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-opus-4-8": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-opus-5": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-opus-5-5": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-opus-5-6": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-sonnet-4-5": {
         "reserveTokens": 81920
@@ -206,16 +206,16 @@
         "reserveTokens": 81920
       },
       "claude-cli/claude-sonnet-4-6": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-sonnet-5": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-sonnet-5-5": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "claude-cli/claude-sonnet-5-6": {
-        "reserveTokens": 419430
+        "reserveTokens": 600000
       },
       "codex-pool/gpt-5.3-codex-spark": {
         "reserveTokens": 52429
@@ -267,6 +267,24 @@
       },
       "openai-codex/gpt-5.5": {
         "reserveTokens": 111411
+      },
+      "antigravity-pool/gemini-4-carbon": {
+        "reserveTokens": 648576
+      },
+      "antigravity-pool/gemini-4-neon": {
+        "reserveTokens": 648576
+      },
+      "antigravity-pool/gemini-helium": {
+        "reserveTokens": 648576
+      },
+      "antigravity-pool/gemini-4-hydrogen": {
+        "reserveTokens": 648576
+      },
+      "antigravity-pool/claude-opus-5-5": {
+        "reserveTokens": 600000
+      },
+      "antigravity-pool/claude-sonnet-5-5": {
+        "reserveTokens": 600000
       }
     },
     "enabled": true,

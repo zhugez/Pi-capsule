@@ -127,11 +127,11 @@ test('preserves runtime preferences, model choices and deliberate provider remov
   assert.deepEqual(f.snapshot(), before);
 });
 
-test('ships compact 30% defaults to fresh and existing installs without replacing explicit model overrides', t => {
+test('ships compact 400k defaults to fresh and existing installs without replacing explicit model overrides', t => {
   const packaged = JSON.parse(fs.readFileSync(new URL('../agent/settings.json', import.meta.url), 'utf8'));
   const defaults = {
-    'codex-pool/gpt-6.2-sol': { reserveTokens: 735000 },
-    'xingchiapi/gpt-6.1-sol': { reserveTokens: 700000 },
+    'codex-pool/gpt-6.2-sol': { reserveTokens: 650000 },
+    'xingchiapi/gpt-6.1-sol': { reserveTokens: 600000 },
   };
   for (const compaction of [
     undefined,
@@ -185,7 +185,7 @@ test('sync seeds a missing compaction profile but preserves the effective explic
     assert.equal(actual.defaultModel, 'local-model');
     if (local.compaction) assert.deepEqual(actual.compaction, local.compaction);
     const settings = SettingsManager.inMemory(actual);
-    for (const [provider, id, fallback] of [['codex-pool', 'gpt-6.2-sol', 735000], ['xingchiapi', 'gpt-6.1-sol', 700000]]) {
+    for (const [provider, id, fallback] of [['codex-pool', 'gpt-6.2-sol', 650000], ['xingchiapi', 'gpt-6.1-sol', 600000]]) {
       const expected = reserveTokens === undefined ? fallback : provider === 'codex-pool' ? 12345 : reserveTokens;
       assert.equal(settings.getCompactionReserveTokens({ provider, id }), expected);
     }

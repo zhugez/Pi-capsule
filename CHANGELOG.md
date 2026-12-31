@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [2.2.0] - 2026-12-31
+
+- Fresh installs compact 1M-window models at 400,000 tokens. This covers the `claude-cli`, `anthropic` and `antigravity-pool` models in the default settings, `codex-pool/gpt-6.2-sol` and `xingchiapi/gpt-6.1-sol`. Before, the threshold ranged from 300,000 tokens to almost the full window. Sync keeps the thresholds already in your settings.
+- Automatic handoff for `codex-pool/gpt-6.2-sol` and `xingchiapi/gpt-6.1-sol` now follows the `reserveTokens` override you set for the model. Before, it worked only at exactly 30% of the window. An existing 30% override still works. Without an override, or with one equal to your global `reserveTokens`, these models get normal Pi compaction.
 - Remove the `cliproxy` and `tuoke` providers and their handoff defaults. Restore no longer asks for `CLIPROXY_API_KEY` or `TUOKE_API_KEY`. Providers already in your own `models.json` stay as they are.
 
 ## [2.1.2] - 2026-12-23
